@@ -1,7 +1,5 @@
 package dev.flipper.ui.internal.pages.nfc
 
-import android.app.Application
-import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -9,7 +7,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -22,7 +19,6 @@ import com.flipperdevices.protobuf.FlipperProto.CommandStatus
 import dev.flipper.R
 import dev.flipper.api.Flipper
 import dev.flipper.api.model.FlipperRpcException
-import dev.flipper.api.model.NfcTagId
 import dev.flipper.internal.io.NfcScanStorageException
 import dev.flipper.ui.internal.components.InfoPanel
 import kotlinx.coroutines.CancellationException
@@ -34,12 +30,11 @@ internal sealed interface NfcScanState {
     data object Idle : NfcScanState
     data object Scanning : NfcScanState
     data object NoTag : NfcScanState
-    data class Tag(val id: NfcTagId, val remembered: Boolean, val matched: Boolean) : NfcScanState
+    data object Saved : NfcScanState
     data class Failure(val message: Int) : NfcScanState
 }
 
-internal class NfcScanViewModel(private val flipper: Flipper, application: Application) : ViewModel() {
-    private val preferences = application.getSharedPreferences("flipper_nfc", Context.MODE_PRIVATE)
+internal class NfcScanViewModel(private val flipper: Flipper) : ViewModel() {
     private val mutableState = MutableStateFlow<NfcScanState>(NfcScanState.Idle)
     val state = mutableState.asStateFlow()
 
@@ -48,11 +43,7 @@ internal class NfcScanViewModel(private val flipper: Flipper, application: Appli
         mutableState.value = NfcScanState.Scanning
         viewModelScope.launch {
             mutableState.value = try {
-                val tag = flipper.scanNfcUid()
-                if (tag == null) NfcScanState.NoTag else {
-                    val known = preferences.getBoolean(tag.preferenceKey, false)
-                    NfcScanState.Tag(tag, remembered = known, matched = known)
-                }
+                if (flipper.scanNfcUid() == null) NfcScanState.NoTag else NfcScanState.Saved
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: NfcScanStorageException) {
@@ -68,16 +59,6 @@ internal class NfcScanViewModel(private val flipper: Flipper, application: Appli
             }
         }
     }
-
-    fun toggleRemembered() {
-        val tag = mutableState.value as? NfcScanState.Tag ?: return
-        val edit = preferences.edit()
-        if (tag.remembered) edit.remove(tag.id.preferenceKey) else edit.putBoolean(tag.id.preferenceKey, true)
-        edit.apply()
-        mutableState.value = tag.copy(remembered = !tag.remembered, matched = false)
-    }
-
-    private val NfcTagId.preferenceKey: String get() = "${technology.name}:$uidHex"
 }
 
 @Composable
@@ -95,14 +76,8 @@ internal fun NfcScanPanel(viewModel: NfcScanViewModel, enabled: Boolean) {
                     Text(stringResource(R.string.flipper_nfc_scan_waiting))
                 }
                 NfcScanState.NoTag -> Text(stringResource(R.string.flipper_nfc_scan_no_tag))
+                NfcScanState.Saved -> Text(stringResource(R.string.flipper_nfc_scan_saved))
                 is NfcScanState.Failure -> Text(stringResource(current.message), color = MaterialTheme.colorScheme.error)
-                is NfcScanState.Tag -> {
-                    Text(stringResource(R.string.flipper_nfc_scan_tag, current.id.technology.name, current.id.uidHex))
-                    Text(stringResource(R.string.flipper_nfc_scan_saved), style = MaterialTheme.typography.bodySmall)
-                    if (current.matched) Text(stringResource(R.string.flipper_nfc_scan_greeting))
-                    val action = if (current.remembered) R.string.flipper_nfc_scan_forget else R.string.flipper_nfc_scan_remember
-                    TextButton(onClick = viewModel::toggleRemembered) { Text(stringResource(action)) }
-                }
             }
         }
     }

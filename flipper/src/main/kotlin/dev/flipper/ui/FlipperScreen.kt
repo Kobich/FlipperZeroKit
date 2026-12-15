@@ -64,8 +64,8 @@ fun FlipperScreen(flipper: Flipper, modifier: Modifier = Modifier, connectionCon
         viewModelFactory { initializer { FilesViewModel(flipper, application) } }
     }
     val files: FilesViewModel = viewModel(key = "flipper.files", factory = filesFactory)
-    val nfcFactory = remember(flipper, application) {
-        viewModelFactory { initializer { NfcScanViewModel(flipper, application) } }
+    val nfcFactory = remember(flipper) {
+        viewModelFactory { initializer { NfcScanViewModel(flipper) } }
     }
     val nfc: NfcScanViewModel = viewModel(key = "flipper.nfc", factory = nfcFactory)
     val controller = if (connectionController != null) connectionController else {

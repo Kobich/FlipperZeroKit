@@ -142,10 +142,6 @@
     <string name="flipper_nfc_scan_busy">Close the app currently running on the Flipper, then scan again.</string>
     <string name="flipper_nfc_scan_failed">Flipper could not complete the NFC scan. Check the connection and try again.</string>
     <string name="flipper_nfc_scan_cannot_start">Flipper could not start NFC UID Scan. Check that the FAP matches its firmware.</string>
-    <string name="flipper_nfc_scan_tag">%1$s · %2$s</string>
     <string name="flipper_nfc_scan_saved">Saved in app storage</string>
     <string name="flipper_nfc_scan_save_failed">Could not save to app storage. Tap Scan NFC to try again.</string>
-    <string name="flipper_nfc_scan_remember">Remember this tag</string>
-    <string name="flipper_nfc_scan_forget">Forget this tag</string>
-    <string name="flipper_nfc_scan_greeting">Опять балуешься?</string>
 </resources>

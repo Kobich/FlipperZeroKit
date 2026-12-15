@@ -22,9 +22,8 @@ API и встраивание UI: [flipper/README.md](flipper/README.md). При
 
 1. Один раз скопируйте [nfc_uid_scan.fap](artifacts/nfc_uid_scan.fap?raw=true) на microSD Flipper в `apps/NFC/`. Этот файл собран для официальной прошивки 1.5.1, API 88.2. Для другой версии его можно пересобрать с соответствующим SDK.
 2. Подключите Flipper по Bluetooth, оставьте его на рабочем столе и нажмите **Scan NFC** на главном экране Flipper в Android. Поднесите метку к Flipper и держите её до результата.
-3. Нажмите **Remember this tag**. При следующем совпадении технологии и UID приложение покажет «Опять балуешься?». Можно запомнить несколько меток и убрать каждую через **Forget this tag** после её скана. Для меток с меняющимся UID совпадение между сканами не гарантируется.
 
-Чтение поддерживает ISO 14443-A, ISO 14443-B и ISO 15693. FAP записывает отчёт с технологией и UID на Flipper. Android скачивает файл и сохраняет его как `filesDir/nfc-scans/<id>.txt` во внутреннем хранилище приложения. Статус **Saved in app storage** появляется после записи файла, даже если метка ещё не добавлена в запомненные. [NFC UID Scan](firmware/nfc_uid_scan/README.md)
+Чтение поддерживает ISO 14443-A, ISO 14443-B и ISO 15693. FAP записывает отчёт с технологией и UID на Flipper. Android скачивает файл и сохраняет его как `filesDir/nfc-scans/<id>.txt` во внутреннем хранилище приложения. Статус **Saved in app storage** появляется после записи файла. [NFC UID Scan](firmware/nfc_uid_scan/README.md)
 
 ## Подключение и lifecycle
 
