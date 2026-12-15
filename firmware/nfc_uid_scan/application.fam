@@ -1,0 +1,9 @@
+App(
+    appid="nfc_uid_scan",
+    name="NFC UID Scan",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="nfc_uid_scan_app",
+    stack_size=2 * 1024,
+    fap_category="NFC",
+    fap_version=(1, 0),
+)

@@ -1,6 +1,7 @@
 package dev.flipper.internal.rpc
 
 import com.flipperdevices.protobuf.FlipperProto
+import com.flipperdevices.protobuf.app.AppProto
 import com.flipperdevices.protobuf.storage.StorageProto
 import com.flipperdevices.protobuf.system.SystemProto
 import com.google.protobuf.ByteString
@@ -174,6 +175,13 @@ internal class RpcClient(private val idleTimeoutMillis: Long = 60_000L, private 
         exchange(timeoutMillis, { id -> sendChecked(FlipperProto.Main.newBuilder().setCommandId(id)
             .setSystemPingRequest(SystemProto.PingRequest.getDefaultInstance()).build(), send)
         }) { expect(it, it.hasSystemPingResponse() && !it.hasNext) }
+    }
+
+    suspend fun startApp(path: String, args: String, timeoutMillis: Long, send: suspend (FlipperProto.Main) -> BleFailure?) {
+        exchange(timeoutMillis, { id ->
+            sendChecked(FlipperProto.Main.newBuilder().setCommandId(id)
+                .setAppStartRequest(AppProto.StartRequest.newBuilder().setName(path).setArgs(args)).build(), send)
+        }) { expect(it, it.hasEmpty() && !it.hasNext) }
     }
 
     suspend fun listFiles(path: String, timeoutMillis: Long, send: suspend (FlipperProto.Main) -> BleFailure?): List<StorageEntry> {

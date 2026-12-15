@@ -135,4 +135,15 @@
     <string name="flipper_files_history_open_saved">Open saved file</string>
     <string name="flipper_files_history_no_viewer">No app can open this file. Try opening it in Android Files.</string>
     <string name="flipper_files_history_no_access">File access expired. Open it in Android Files.</string>
+    <string name="flipper_nfc_scan">Scan NFC</string>
+    <string name="flipper_nfc_scan_waiting">Hold your NFC tag against the Flipper.</string>
+    <string name="flipper_nfc_scan_no_tag">No NFC tag found. Scan again to retry.</string>
+    <string name="flipper_nfc_scan_install">Install nfc_uid_scan.fap in Apps/NFC on the Flipper SD card.</string>
+    <string name="flipper_nfc_scan_busy">Close the app currently running on the Flipper, then scan again.</string>
+    <string name="flipper_nfc_scan_failed">Flipper could not complete the NFC scan. Check the connection and try again.</string>
+    <string name="flipper_nfc_scan_cannot_start">Flipper could not start NFC UID Scan. Check that the FAP matches its firmware.</string>
+    <string name="flipper_nfc_scan_tag">%1$s · %2$s</string>
+    <string name="flipper_nfc_scan_remember">Remember this tag</string>
+    <string name="flipper_nfc_scan_forget">Forget this tag</string>
+    <string name="flipper_nfc_scan_greeting">Опять балуешься?</string>
 </resources>

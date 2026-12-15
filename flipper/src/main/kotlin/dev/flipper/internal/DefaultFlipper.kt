@@ -24,6 +24,7 @@ import dev.flipper.internal.ble.BlePairingManager
 import dev.flipper.internal.ble.connectGattCompat
 import dev.flipper.internal.ble.KnownDevicesProvider
 import dev.flipper.api.model.KnownDevicesResult
+import dev.flipper.api.model.NfcTagId
 import dev.flipper.internal.ble.BleScanner
 import dev.flipper.internal.ble.FlipperGattUuid
 import dev.flipper.internal.ble.GattManager
@@ -38,6 +39,7 @@ import dev.flipper.internal.transport.BleSender
 import dev.flipper.internal.util.toInt
 import java.nio.ByteOrder
 import dev.flipper.internal.rpc.finalizationTimeout
+import dev.flipper.internal.rpc.scanNfcUid
 import dev.flipper.internal.rpc.isOwnedUploadTemp
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.NonCancellable
@@ -603,6 +605,16 @@ internal class DefaultFlipper(
     override suspend fun getPowerInfo(timeoutMillis: Long): PowerInfo = withContext(Dispatchers.Main.immediate) {
         val gatt = requireRpcGatt()
         rpcClient.getPowerInfo(timeoutMillis) { sendRpcMessage(it, gatt) }
+    }
+
+    override suspend fun scanNfcUid(): NfcTagId? = withContext(Dispatchers.Main.immediate) {
+        val gatt = requireRpcGatt()
+        storageMutex.withLock {
+            if (requireRpcGatt() !== gatt) {
+                throw FlipperRpcException(FlipperRpcException.Reason.SESSION_CLOSED, "RPC session changed")
+            }
+            rpcClient.scanNfcUid { sendRpcMessage(it, gatt) }
+        }
     }
 
     override suspend fun getStorageInfo(path: String, timeoutMillis: Long): StorageInfo = withContext(Dispatchers.Main.immediate) {
