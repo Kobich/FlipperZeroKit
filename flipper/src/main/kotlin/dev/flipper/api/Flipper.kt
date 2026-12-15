@@ -46,7 +46,8 @@ interface Flipper {
 
     suspend fun getPowerInfo(timeoutMillis: Long = 10_000L): PowerInfo
 
-    /** Reads one tag on the connected Flipper. Null means the scanner found no tag.
+    /** Reads one tag on the connected Flipper and saves its report in private app storage.
+     * Null means the scanner found no tag.
      * Requires the NFC UID Scan FAP on the Flipper's SD card.
      */
     suspend fun scanNfcUid(): NfcTagId? =

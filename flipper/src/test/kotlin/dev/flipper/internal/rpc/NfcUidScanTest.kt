@@ -1,5 +1,6 @@
 package dev.flipper.internal.rpc
 
+import com.flipperdevices.protobuf.app.AppProto
 import com.flipperdevices.protobuf.FlipperProto.CommandStatus
 import com.flipperdevices.protobuf.FlipperProto.Empty
 import com.flipperdevices.protobuf.FlipperProto.Main
@@ -7,24 +8,38 @@ import com.flipperdevices.protobuf.storage.StorageProto
 import com.google.protobuf.ByteString
 import dev.flipper.api.model.FlipperRpcException
 import dev.flipper.api.model.NfcTagId
+import dev.flipper.internal.io.saveNfcScanReport
+import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class NfcUidScanTest {
-    @Test fun ignoresStaleResultAndPreservesLeadingZeroes() = runBlocking {
+    @get:Rule val appStorage = TemporaryFolder()
+
+    @Test fun savesOnlyCurrentReportAndPreservesLeadingZeroes() = runBlocking {
         val device = ScannerDevice(reply = "ISO14443A\n003412AB\n", staleFirst = true)
-        assertEquals(NfcTagId(NfcTagId.Technology.ISO14443A, "003412AB"), device.scan())
+        val tag = device.scan { id, bytes ->
+            assertFalse(device.deleted)
+            saveNfcScanReport(appStorage.root, id, bytes)
+        }
+        assertEquals(NfcTagId(NfcTagId.Technology.ISO14443A, "003412AB"), tag)
+        val files = File(appStorage.root, "nfc-scans").listFiles().orEmpty()
+        assertEquals(1, files.size)
+        assertEquals("${device.token}\nISO14443A\n003412AB\n", files.single().readText())
         assertEquals(2, device.reads)
         assertTrue(device.deleted)
     }
 
     @Test fun explicitNoTagDiffersFromMalformedResult() = runBlocking {
         val noTag = ScannerDevice(reply = "TIMEOUT\n")
-        assertNull(noTag.scan())
+        assertNull(noTag.scan { _, _ -> error("A timeout should not be archived") })
         assertTrue(noTag.deleted)
 
         val malformed = ScannerDevice(reply = "ISO15693\n003412AB\n")
@@ -33,26 +48,51 @@ class NfcUidScanTest {
         assertFalse(malformed.deleted)
     }
 
+    @Test fun failedSaveLeavesReportForImportBeforeNextScan() = runBlocking {
+        val device = ScannerDevice(reply = "ISO14443B\n10203040\n")
+        val failure = IOException("App storage full")
+        assertEquals(failure, runCatching { device.scan { _, _ -> throw failure } }.exceptionOrNull())
+        val firstRequest = device.token
+        assertFalse(device.deleted)
+
+        val imported = mutableListOf<String>()
+        device.scan { id, _ ->
+            assertFalse(device.deleted)
+            assertEquals(id, device.token)
+            imported += id
+        }
+        assertEquals(listOf(firstRequest, device.token), imported)
+        assertTrue(device.deleted)
+    }
+
     private class ScannerDevice(private val reply: String, private val staleFirst: Boolean = false) {
         private var commandId = 0
         private val client = RpcClient { ++commandId }
-        private var token = ""
+        private var hasResult = false
+        var token = ""
+            private set
         var reads = 0
             private set
         var deleted = false
             private set
 
-        suspend fun scan() = client.scanNfcUid { request ->
+        suspend fun scan(save: suspend (String, ByteArray) -> Unit = { _, _ -> }) = client.scanNfcUid(save) { request ->
             val response = Main.newBuilder().setCommandId(request.commandId).setCommandStatus(CommandStatus.OK)
             when {
                 request.hasStorageStatRequest() -> {
-                    val size = if (request.storageStatRequest.path == NFC_SCANNER_PATH) 100 else payload().length
-                    response.setStorageStatResponse(StorageProto.StatResponse.newBuilder()
-                        .setFile(StorageProto.File.newBuilder().setSize(size)))
+                    when {
+                        request.storageStatRequest.path == NFC_SCANNER_PATH -> response.setStorageStatResponse(
+                            StorageProto.StatResponse.newBuilder().setFile(StorageProto.File.newBuilder().setSize(100)))
+                        hasResult -> response.setStorageStatResponse(StorageProto.StatResponse.newBuilder()
+                            .setFile(StorageProto.File.newBuilder().setSize(payload().length)))
+                        else -> response.setCommandStatus(CommandStatus.ERROR_STORAGE_NOT_EXIST)
+                    }
                 }
+                request.hasAppLockStatusRequest() -> response.setAppLockStatusResponse(AppProto.LockStatusResponse.getDefaultInstance())
                 request.hasAppStartRequest() -> {
                     assertEquals(NFC_SCANNER_PATH, request.appStartRequest.name)
                     token = request.appStartRequest.args
+                    hasResult = true
                     assertTrue(token.matches(Regex("[0-9a-f]{32}")))
                     response.setEmpty(Empty.getDefaultInstance())
                 }
@@ -64,6 +104,7 @@ class NfcUidScanTest {
                 request.hasStorageDeleteRequest() -> {
                     assertEquals("/ext/apps_data/nfc_uid_scan.txt", request.storageDeleteRequest.path)
                     deleted = true
+                    hasResult = false
                     response.setEmpty(Empty.getDefaultInstance())
                 }
                 else -> error("Unexpected request ${request.contentCase}")

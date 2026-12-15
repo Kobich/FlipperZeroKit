@@ -40,6 +40,7 @@ import dev.flipper.internal.util.toInt
 import java.nio.ByteOrder
 import dev.flipper.internal.rpc.finalizationTimeout
 import dev.flipper.internal.rpc.scanNfcUid
+import dev.flipper.internal.io.saveNfcScanReport
 import dev.flipper.internal.rpc.isOwnedUploadTemp
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.NonCancellable
@@ -613,7 +614,10 @@ internal class DefaultFlipper(
             if (requireRpcGatt() !== gatt) {
                 throw FlipperRpcException(FlipperRpcException.Reason.SESSION_CLOSED, "RPC session changed")
             }
-            rpcClient.scanNfcUid { sendRpcMessage(it, gatt) }
+            rpcClient.scanNfcUid(
+                saveReport = { request, bytes -> saveNfcScanReport(context.filesDir, request, bytes) },
+                send = { sendRpcMessage(it, gatt) },
+            )
         }
     }
 

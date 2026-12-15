@@ -15,23 +15,41 @@ private const val RESULT_PATH = "/ext/apps_data/nfc_uid_scan.txt"
 private const val MAX_RESULT_BYTES = 80
 private const val RPC_TIMEOUT_MS = 5_000L
 
-private sealed interface ScanReport {
-    data class Tag(val id: NfcTagId) : ScanReport
-    data object NoTag : ScanReport
+private val requestIdPattern = Regex("[0-9a-f]{32}")
+
+private class ScanReport(val bytes: ByteArray) {
+    private val text = bytes.toString(Charsets.US_ASCII)
+    val request = text.substringBefore('\n')
+
+    fun tag(): NfcTagId? = if (text == "$request\nTIMEOUT\n") null else parseNfcTagId(text.substringAfter('\n'))
 }
 
-internal suspend fun RpcClient.scanNfcUid(send: suspend (FlipperProto.Main) -> BleFailure?): NfcTagId? {
+internal suspend fun RpcClient.scanNfcUid(
+    saveReport: suspend (request: String, bytes: ByteArray) -> Unit,
+    send: suspend (FlipperProto.Main) -> BleFailure?,
+): NfcTagId? {
     val app = stat(NFC_SCANNER_PATH, RPC_TIMEOUT_MS, send)
     if (app.isDirectory || app.sizeBytes == 0L) {
         throw FlipperRpcException(Reason.REMOTE_ERROR, "Invalid NFC scanner file",
             statusCode = FlipperProto.CommandStatus.ERROR_STORAGE_NOT_EXIST_VALUE)
     }
+    if (isAppRunning(RPC_TIMEOUT_MS, send)) {
+        throw FlipperRpcException(Reason.REMOTE_ERROR, "An app is already running on the Flipper",
+            statusCode = FlipperProto.CommandStatus.ERROR_APP_SYSTEM_LOCKED_VALUE)
+    }
+    // The FAP replaces its previous result on launch. Recover a completed scan left by an interrupted import.
+    val previous = readScanReport(send)
+    if (previous != null && requestIdPattern.matches(previous.request)) {
+        val previousTag = try { previous.tag() } catch (_: FlipperRpcException) { null }
+        if (previousTag != null) saveReport(previous.request, previous.bytes)
+    }
     val request = UUID.randomUUID().toString().replace("-", "")
     startApp(NFC_SCANNER_PATH, request, RPC_TIMEOUT_MS, send)
     val report = withTimeoutOrNull(20_000L) { awaitScanReport(request, send) }
         ?: throw FlipperRpcException(Reason.TIMEOUT, "Flipper did not return an NFC scan result")
+    val tag = report.tag()
+    if (tag != null) saveReport(request, report.bytes)
 
-    // The FAP also replaces its result on the next launch if the link drops before cleanup.
     withTimeoutOrNull(1_000L) {
         try {
             deleteFile(RESULT_PATH, send)
@@ -39,37 +57,31 @@ internal suspend fun RpcClient.scanNfcUid(send: suspend (FlipperProto.Main) -> B
             // A valid scan remains usable even if the temporary result cannot be removed.
         }
     }
-    return (report as? ScanReport.Tag)?.id
+    return tag
 }
 
 private suspend fun RpcClient.awaitScanReport(request: String, send: suspend (FlipperProto.Main) -> BleFailure?): ScanReport {
     while (true) {
-        val file = try {
-            stat(RESULT_PATH, RPC_TIMEOUT_MS, send)
-        } catch (error: FlipperRpcException) {
-            if (error.statusCode != FlipperProto.CommandStatus.ERROR_STORAGE_NOT_EXIST_VALUE) throw error
-            delay(500L)
-            continue
-        }
-        if (file.isDirectory || file.sizeBytes !in 1L..MAX_RESULT_BYTES.toLong()) malformedReport()
-        val data = ByteArrayOutputStream(MAX_RESULT_BYTES)
-        try {
-            readFile(RESULT_PATH, RPC_TIMEOUT_MS, send) { chunk ->
-                if (chunk.size > MAX_RESULT_BYTES - data.size()) malformedReport()
-                data.write(chunk)
-            }
-        } catch (error: FlipperRpcException) {
-            // The FAP may remove a previous result between Stat and Read.
-            if (error.statusCode != FlipperProto.CommandStatus.ERROR_STORAGE_NOT_EXIST_VALUE) throw error
-            delay(500L)
-            continue
-        }
-        val text = data.toString(Charsets.US_ASCII.name())
-        if (text.substringBefore('\n') == request) {
-            if (text == "$request\nTIMEOUT\n") return ScanReport.NoTag
-            return ScanReport.Tag(parseNfcTagId(text.substringAfter('\n')))
-        }
+        val report = readScanReport(send)
+        if (report != null && report.request == request) return report
         delay(500L)
+    }
+}
+
+private suspend fun RpcClient.readScanReport(send: suspend (FlipperProto.Main) -> BleFailure?): ScanReport? {
+    return try {
+        val file = stat(RESULT_PATH, RPC_TIMEOUT_MS, send)
+        if (file.isDirectory || file.sizeBytes !in 1L..MAX_RESULT_BYTES.toLong()) return null
+        val data = ByteArrayOutputStream(MAX_RESULT_BYTES)
+        readFile(RESULT_PATH, RPC_TIMEOUT_MS, send) { chunk ->
+            if (chunk.size > MAX_RESULT_BYTES - data.size()) malformedReport()
+            data.write(chunk)
+        }
+        ScanReport(data.toByteArray())
+    } catch (error: FlipperRpcException) {
+        // The FAP may remove a previous result between Stat and Read.
+        if (error.statusCode != FlipperProto.CommandStatus.ERROR_STORAGE_NOT_EXIST_VALUE) throw error
+        null
     }
 }
 

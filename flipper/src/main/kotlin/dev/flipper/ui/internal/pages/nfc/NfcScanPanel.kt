@@ -23,6 +23,7 @@ import dev.flipper.R
 import dev.flipper.api.Flipper
 import dev.flipper.api.model.FlipperRpcException
 import dev.flipper.api.model.NfcTagId
+import dev.flipper.internal.io.NfcScanStorageException
 import dev.flipper.ui.internal.components.InfoPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +55,8 @@ internal class NfcScanViewModel(private val flipper: Flipper, application: Appli
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (_: NfcScanStorageException) {
+                NfcScanState.Failure(R.string.flipper_nfc_scan_save_failed)
             } catch (failure: Exception) {
                 val message = when ((failure as? FlipperRpcException)?.statusCode) {
                     CommandStatus.ERROR_STORAGE_NOT_EXIST_VALUE -> R.string.flipper_nfc_scan_install
@@ -95,6 +98,7 @@ internal fun NfcScanPanel(viewModel: NfcScanViewModel, enabled: Boolean) {
                 is NfcScanState.Failure -> Text(stringResource(current.message), color = MaterialTheme.colorScheme.error)
                 is NfcScanState.Tag -> {
                     Text(stringResource(R.string.flipper_nfc_scan_tag, current.id.technology.name, current.id.uidHex))
+                    Text(stringResource(R.string.flipper_nfc_scan_saved), style = MaterialTheme.typography.bodySmall)
                     if (current.matched) Text(stringResource(R.string.flipper_nfc_scan_greeting))
                     val action = if (current.remembered) R.string.flipper_nfc_scan_forget else R.string.flipper_nfc_scan_remember
                     TextButton(onClick = viewModel::toggleRemembered) { Text(stringResource(action)) }

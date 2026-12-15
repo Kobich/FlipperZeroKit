@@ -184,6 +184,18 @@ internal class RpcClient(private val idleTimeoutMillis: Long = 60_000L, private 
         }) { expect(it, it.hasEmpty() && !it.hasNext) }
     }
 
+    suspend fun isAppRunning(timeoutMillis: Long, send: suspend (FlipperProto.Main) -> BleFailure?): Boolean {
+        var locked = false
+        exchange(timeoutMillis, { id ->
+            sendChecked(FlipperProto.Main.newBuilder().setCommandId(id)
+                .setAppLockStatusRequest(AppProto.LockStatusRequest.getDefaultInstance()).build(), send)
+        }) {
+            expect(it, it.hasAppLockStatusResponse() && !it.hasNext)
+            locked = it.appLockStatusResponse.locked
+        }
+        return locked
+    }
+
     suspend fun listFiles(path: String, timeoutMillis: Long, send: suspend (FlipperProto.Main) -> BleFailure?): List<StorageEntry> {
         val files = mutableListOf<StorageEntry>()
         exchange(timeoutMillis, { id -> sendChecked(FlipperProto.Main.newBuilder().setCommandId(id)
