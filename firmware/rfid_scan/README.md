@@ -1,6 +1,6 @@
 # RFID Scan для Flipper Zero
 
-Для официальной прошивки **1.5.1** скопируйте готовый [rfid_scan.fap](../../artifacts/rfid_scan.fap?raw=true) на microSD по пути `apps/RFID/rfid_scan.fap`.
+Скачайте `rfid_scan.fap` для официальной прошивки [1.4.3](../../artifacts/firmware-1.4.3/rfid_scan.fap?raw=true) или [1.5.1](../../artifacts/rfid_scan.fap?raw=true) и скопируйте его на microSD по пути `apps/RFID/rfid_scan.fap`.
 
 Из этого каталога FAP можно пересобрать официальным [uFBT](https://github.com/flipperdevices/flipperzero-ufbt) с SDK f7 для 1.5.1.
 

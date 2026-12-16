@@ -20,14 +20,14 @@ API и встраивание UI: [flipper/README.md](flipper/README.md). При
 
 ## Сканирование NFC с телефона
 
-1. Один раз скопируйте [nfc_uid_scan.fap](artifacts/nfc_uid_scan.fap?raw=true) на microSD Flipper в `apps/NFC/`. Этот файл собран для официальной прошивки 1.5.1, API 88.2. Для другой версии его можно пересобрать с соответствующим SDK.
+1. Скачайте `nfc_uid_scan.fap` для своей официальной прошивки, [1.4.3](artifacts/firmware-1.4.3/nfc_uid_scan.fap?raw=true) или [1.5.1](artifacts/nfc_uid_scan.fap?raw=true), и скопируйте его на microSD в `apps/NFC/nfc_uid_scan.fap`.
 2. Подключите Flipper по Bluetooth, оставьте его на рабочем столе и нажмите **Scan NFC** на главном экране Flipper в Android. Поднесите метку к Flipper и держите её до результата.
 
 Чтение поддерживает ISO 14443-A, ISO 14443-B и ISO 15693. FAP записывает отчёт с технологией и UID на Flipper. Android скачивает файл и сохраняет его как `filesDir/nfc-scans/<id>.txt` во внутреннем хранилище приложения. Статус **Saved in app storage** появляется после записи файла. [NFC UID Scan](firmware/nfc_uid_scan/README.md)
 
 ## Сканирование RFID 125 кГц с телефона
 
-1. Один раз скопируйте [rfid_scan.fap](artifacts/rfid_scan.fap?raw=true) на microSD Flipper в `apps/RFID/rfid_scan.fap`. FAP собран для официальной прошивки 1.5.1, API 88.2.
+1. Скачайте `rfid_scan.fap` для своей официальной прошивки, [1.4.3](artifacts/firmware-1.4.3/rfid_scan.fap?raw=true) или [1.5.1](artifacts/rfid_scan.fap?raw=true), и скопируйте его на microSD в `apps/RFID/rfid_scan.fap`.
 2. Подключите Flipper по Bluetooth, оставьте его на рабочем столе и нажмите **Scan RFID** рядом с **Scan NFC**. Поднесите метку к Flipper и держите её до результата.
 
 Android запускает чтение через BLE RPC и сохраняет отчёт с **Key type** и полным **Data** в `filesDir/rfid-scans/<id>.txt`. После записи появляется статус **Saved in app storage**. Если импорт прервётся, следующее сканирование сначала сохранит оставшийся отчёт. [RFID Scan](firmware/rfid_scan/README.md)
