@@ -32,6 +32,8 @@ API и встраивание UI: [flipper/README.md](flipper/README.md). При
 
 Android запускает чтение через BLE RPC и сохраняет отчёт с **Key type** и полным **Data** в `filesDir/rfid-scans/<id>.txt`. После записи появляется статус **Saved in app storage**. Если импорт прервётся, следующее сканирование сначала сохранит оставшийся отчёт. [RFID Scan](firmware/rfid_scan/README.md)
 
+В обоих режимах восстановленный отчёт хранится под исходным ID. Сообщение **Previous scan recovered to app storage** остаётся рядом со статусом новой попытки, даже если новая метка не считалась.
+
 ## Подключение и lifecycle
 
 В этом проекте: `implementation(project(":flipper"))`.

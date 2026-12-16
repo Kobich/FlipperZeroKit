@@ -56,11 +56,17 @@ class NfcUidScanTest {
         assertFalse(device.deleted)
 
         val imported = mutableListOf<String>()
-        device.scan { id, _ ->
+        var recovered = false
+        device.scan(onReportRecovered = {
+            assertEquals(listOf(firstRequest), imported)
+            assertEquals(firstRequest, device.token)
+            recovered = true
+        }) { id, _ ->
             assertFalse(device.deleted)
             assertEquals(id, device.token)
             imported += id
         }
+        assertTrue(recovered)
         assertEquals(listOf(firstRequest, device.token), imported)
         assertTrue(device.deleted)
     }
@@ -76,7 +82,10 @@ class NfcUidScanTest {
         var deleted = false
             private set
 
-        suspend fun scan(save: suspend (String, ByteArray) -> Unit = { _, _ -> }) = client.scanNfcUid(save) { request ->
+        suspend fun scan(
+            onReportRecovered: () -> Unit = {},
+            save: suspend (String, ByteArray) -> Unit = { _, _ -> },
+        ) = client.scanNfcUid(save, onReportRecovered) { request ->
             val response = Main.newBuilder().setCommandId(request.commandId).setCommandStatus(CommandStatus.OK)
             when {
                 request.hasStorageStatRequest() -> {

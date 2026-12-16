@@ -143,6 +143,7 @@
     <string name="flipper_nfc_scan_failed">Flipper could not complete the NFC scan. Check the connection and try again.</string>
     <string name="flipper_nfc_scan_cannot_start">Flipper could not start NFC UID Scan. Check that the FAP matches its firmware.</string>
     <string name="flipper_scan_saved">Saved in app storage</string>
+    <string name="flipper_scan_previous_saved">Previous scan recovered to app storage</string>
     <string name="flipper_nfc_scan_save_failed">Could not save to app storage. Tap Scan NFC to try again.</string>
     <string name="flipper_rfid_scan">Scan RFID</string>
     <string name="flipper_rfid_scan_waiting">Hold your 125 kHz RFID tag against the Flipper.</string>

@@ -46,37 +46,48 @@ class RfidScanTest {
         assertEquals(listOf(scanner.timeoutPath), device.deletions)
     }
 
-    @Test fun localWriteFailureLeavesReportAndRecoversItBeforeNextStart() = runBlocking {
+    @Test fun reportsRecoveryEvenWhenTheNewScanFindsNoTag() = runBlocking {
         val device = ScannerDevice(tag)
         val directory = File(appStorage.root, scanner.storageDirectory)
         directory.writeText("Block directory creation")
-        assertTrue(runCatching { device.scan(::save) }.exceptionOrNull() is ScanReportStorageException)
+        var recoveredCount = 0
+        val onReportRecovered: () -> Unit = { recoveredCount++ }
+        assertTrue(
+            runCatching { device.scan(onReportRecovered, ::save) }.exceptionOrNull() is ScanReportStorageException
+        )
         val firstRequest = device.requestId
+        assertEquals(0, recoveredCount)
         assertTrue(device.deletions.isEmpty())
         assertTrue(directory.delete())
 
-        val imported = mutableListOf<String>()
-        assertTrue(device.scan { id, bytes ->
-            assertEquals(if (id == firstRequest) 1 else 2, device.starts)
-            imported += id
+        device.reply = "TIMEOUT\n"
+        val newTagSaved = device.scan(onReportRecovered = {
+            assertEquals(1, device.starts)
+            assertTrue(device.deletions.isEmpty())
+            assertEquals("$firstRequest\n$tag", File(directory, "$firstRequest.txt").readText())
+            onReportRecovered()
+        }) { id, bytes ->
+            assertEquals(firstRequest, id)
             save(id, bytes)
-        })
+        }
 
-        assertEquals(listOf(firstRequest, device.requestId), imported)
-        assertEquals(2, directory.listFiles().orEmpty().size)
-        assertEquals(listOf(scanner.reportPath, scanner.reportPath), device.deletions)
+        assertFalse(newTagSaved)
+        assertEquals(1, recoveredCount)
+        assertEquals(2, device.starts)
+        assertEquals("$firstRequest.txt", directory.listFiles().orEmpty().single().name)
+        assertEquals(listOf(scanner.reportPath, scanner.timeoutPath), device.deletions)
     }
 
     @Test fun failedRemoteCleanupIsRetriedBeforeNewScan() = runBlocking {
         val device = ScannerDevice(tag)
         device.failDeletes = true
-        assertTrue(device.scan(::save))
+        assertTrue(device.scan(save = ::save))
         val firstRequest = device.requestId
-        assertTrue(runCatching { device.scan(::save) }.exceptionOrNull() is FlipperRpcException)
+        assertTrue(runCatching { device.scan(save = ::save) }.exceptionOrNull() is FlipperRpcException)
         assertEquals(1, device.starts)
 
         device.failDeletes = false
-        assertTrue(device.scan(::save))
+        assertTrue(device.scan(save = ::save))
         assertEquals(2, device.starts)
         assertEquals("$firstRequest\n$tag",
             File(appStorage.root, "rfid-scans/$firstRequest.txt").readText())
@@ -95,7 +106,7 @@ class RfidScanTest {
     private suspend fun save(id: String, bytes: ByteArray) =
         saveScanReport(appStorage.root, scanner.storageDirectory, id, bytes)
 
-    private class ScannerDevice(private val reply: String, private var staleRead: String? = null) {
+    private class ScannerDevice(var reply: String, private var staleRead: String? = null) {
         private val scanner = TagScanner.RFID
         private var commandId = 0
         private val client = RpcClient { ++commandId }
@@ -108,7 +119,10 @@ class RfidScanTest {
         val deletions = mutableListOf<String>()
         var failDeletes = false
 
-        suspend fun scan(save: suspend (String, ByteArray) -> Unit): Boolean = client.scanRfid(save) { request ->
+        suspend fun scan(
+            onReportRecovered: () -> Unit = {},
+            save: suspend (String, ByteArray) -> Unit,
+        ): Boolean = client.scanRfid(save, onReportRecovered) { request ->
             val response = Main.newBuilder().setCommandId(request.commandId).setCommandStatus(CommandStatus.OK)
             when {
                 request.hasAppLockStatusRequest() -> {

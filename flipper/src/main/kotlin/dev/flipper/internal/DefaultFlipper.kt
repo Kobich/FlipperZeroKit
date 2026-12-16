@@ -610,16 +610,22 @@ internal class DefaultFlipper(
         rpcClient.getPowerInfo(timeoutMillis) { sendRpcMessage(it, gatt) }
     }
 
-    override suspend fun scanNfcUid(): NfcTagId? = withScanSession { gatt ->
+    override suspend fun scanNfcUid(): NfcTagId? = scanNfcUid {}
+
+    override suspend fun scanNfcUid(onReportRecovered: () -> Unit): NfcTagId? = withScanSession { gatt ->
         rpcClient.scanNfcUid(
             saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.NFC.storageDirectory, request, bytes) },
+            onReportRecovered = onReportRecovered,
             send = { sendRpcMessage(it, gatt) },
         )
     }
 
-    override suspend fun scanRfid(): Boolean = withScanSession { gatt ->
+    override suspend fun scanRfid(): Boolean = scanRfid {}
+
+    override suspend fun scanRfid(onReportRecovered: () -> Unit): Boolean = withScanSession { gatt ->
         rpcClient.scanRfid(
             saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.RFID.storageDirectory, request, bytes) },
+            onReportRecovered = onReportRecovered,
             send = { sendRpcMessage(it, gatt) },
         )
     }

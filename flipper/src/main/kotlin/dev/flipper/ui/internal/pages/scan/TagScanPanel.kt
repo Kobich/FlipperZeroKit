@@ -26,6 +26,7 @@ import dev.flipper.ui.internal.components.InfoPanel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal enum class ScanMode(
@@ -65,18 +66,24 @@ internal sealed interface TagScanState {
     data class Failure(val message: Int) : TagScanState
 }
 
+internal data class TagScanPanelState(
+    val scan: TagScanState = TagScanState.Idle,
+    val previousReportSaved: Boolean = false,
+)
+
 internal class TagScanViewModel(private val flipper: Flipper) : ViewModel() {
-    private val mutableState = MutableStateFlow<TagScanState>(TagScanState.Idle)
+    private val mutableState = MutableStateFlow(TagScanPanelState())
     val state = mutableState.asStateFlow()
 
     fun scan(mode: ScanMode) {
-        if (mutableState.value is TagScanState.Scanning) return
-        mutableState.value = TagScanState.Scanning(mode)
+        if (mutableState.value.scan is TagScanState.Scanning) return
+        mutableState.value = TagScanPanelState(scan = TagScanState.Scanning(mode))
         viewModelScope.launch {
-            mutableState.value = try {
+            val onReportRecovered = { mutableState.update { it.copy(previousReportSaved = true) } }
+            val result = try {
                 val saved = when (mode) {
-                    ScanMode.NFC -> flipper.scanNfcUid() != null
-                    ScanMode.RFID -> flipper.scanRfid()
+                    ScanMode.NFC -> flipper.scanNfcUid(onReportRecovered) != null
+                    ScanMode.RFID -> flipper.scanRfid(onReportRecovered)
                 }
                 if (saved) TagScanState.Saved else TagScanState.NoTag(mode)
             } catch (cancel: CancellationException) {
@@ -92,6 +99,7 @@ internal class TagScanViewModel(private val flipper: Flipper) : ViewModel() {
                 }
                 TagScanState.Failure(message)
             }
+            mutableState.update { it.copy(scan = result) }
         }
     }
 }
@@ -103,12 +111,15 @@ internal fun TagScanPanel(viewModel: TagScanViewModel, enabled: Boolean) {
         InfoPanel {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (mode in ScanMode.entries) {
-                    Button(onClick = { viewModel.scan(mode) }, enabled = enabled && state !is TagScanState.Scanning) {
+                    Button(onClick = { viewModel.scan(mode) }, enabled = enabled && state.scan !is TagScanState.Scanning) {
                         Text(stringResource(mode.button))
                     }
                 }
             }
-            when (val current = state) {
+            if (state.previousReportSaved) {
+                Text(stringResource(R.string.flipper_scan_previous_saved))
+            }
+            when (val current = state.scan) {
                 TagScanState.Idle -> Unit
                 is TagScanState.Scanning -> {
                     LinearProgressIndicator(Modifier.fillMaxWidth())

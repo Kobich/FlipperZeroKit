@@ -53,6 +53,9 @@ interface Flipper {
     suspend fun scanNfcUid(): NfcTagId? =
         throw UnsupportedOperationException("This Flipper client does not support NFC UID scanning")
 
+    /** Reports when a previous scan is available in app storage before starting the new scan. */
+    suspend fun scanNfcUid(onReportRecovered: () -> Unit): NfcTagId? = scanNfcUid()
+
     /**
      * Reads one 125 kHz RFID tag and saves its report in private app storage.
      * Returns true after the report is saved, or false if no tag was found.
@@ -60,6 +63,9 @@ interface Flipper {
      */
     suspend fun scanRfid(): Boolean =
         throw UnsupportedOperationException("This Flipper client does not support RFID scanning")
+
+    /** Reports when a previous scan is available in app storage before starting the new scan. */
+    suspend fun scanRfid(onReportRecovered: () -> Unit): Boolean = scanRfid()
     /** Reads capacity for a storage path such as /ext. Requires an active RPC session. */
     suspend fun getStorageInfo(path: String, timeoutMillis: Long = 10_000L): StorageInfo =
         throw UnsupportedOperationException("This Flipper client does not report storage capacity")

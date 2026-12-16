@@ -51,18 +51,21 @@ private class ScanReport(val path: String, val bytes: ByteArray) {
 
 internal suspend fun RpcClient.scanNfcUid(
     saveReport: suspend (request: String, bytes: ByteArray) -> Unit,
+    onReportRecovered: () -> Unit = {},
     send: suspend (FlipperProto.Main) -> BleFailure?,
-): NfcTagId? = scanTag(TagScanner.NFC, ::parseNfcTagId, saveReport, send)
+): NfcTagId? = scanTag(TagScanner.NFC, ::parseNfcTagId, saveReport, onReportRecovered, send)
 
 internal suspend fun RpcClient.scanRfid(
     saveReport: suspend (request: String, bytes: ByteArray) -> Unit,
+    onReportRecovered: () -> Unit = {},
     send: suspend (FlipperProto.Main) -> BleFailure?,
-): Boolean = scanTag(TagScanner.RFID, ::validateRfidPayload, saveReport, send) != null
+): Boolean = scanTag(TagScanner.RFID, ::validateRfidPayload, saveReport, onReportRecovered, send) != null
 
 private suspend fun <T : Any> RpcClient.scanTag(
     scanner: TagScanner,
     parseTag: (String) -> T,
     saveReport: suspend (request: String, bytes: ByteArray) -> Unit,
+    onReportRecovered: () -> Unit,
     send: suspend (FlipperProto.Main) -> BleFailure?,
 ): T? {
     val app = stat(scanner.appPath, RPC_TIMEOUT_MS, send)
@@ -85,6 +88,7 @@ private suspend fun <T : Any> RpcClient.scanTag(
         }
         if (previousTag != null) {
             saveReport(previous.request, previous.bytes)
+            onReportRecovered()
             if (scanner == TagScanner.RFID) {
                 try {
                     deleteFile(previous.path, send)
