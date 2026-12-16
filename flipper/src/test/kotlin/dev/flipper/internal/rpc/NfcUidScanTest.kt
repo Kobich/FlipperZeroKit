@@ -37,6 +37,13 @@ class NfcUidScanTest {
         assertTrue(device.deleted)
     }
 
+    @Test fun waitsForScannerToExitBeforeCheckingItsReport() = runBlocking {
+        val device = ScannerDevice(reply = "ISO14443A\n003412AB\n", reportVisibleWhileRunning = true)
+
+        assertEquals(NfcTagId(NfcTagId.Technology.ISO14443A, "003412AB"), device.scan())
+        assertEquals(1, device.reads)
+    }
+
     @Test fun explicitNoTagDiffersFromMalformedResult() = runBlocking {
         val noTag = ScannerDevice(reply = "TIMEOUT\n")
         assertNull(noTag.scan { _, _ -> error("A timeout should not be archived") })
@@ -71,10 +78,15 @@ class NfcUidScanTest {
         assertTrue(device.deleted)
     }
 
-    private class ScannerDevice(private val reply: String, private val staleFirst: Boolean = false) {
+    private class ScannerDevice(
+        private val reply: String,
+        private val staleFirst: Boolean = false,
+        private val reportVisibleWhileRunning: Boolean = false,
+    ) {
         private var commandId = 0
         private val client = RpcClient { ++commandId }
         private var hasResult = false
+        private var lockPollsUntilExit = 0
         var token = ""
             private set
         var reads = 0
@@ -89,6 +101,7 @@ class NfcUidScanTest {
             val response = Main.newBuilder().setCommandId(request.commandId).setCommandStatus(CommandStatus.OK)
             when {
                 request.hasStorageStatRequest() -> {
+                    assertEquals("Storage.Stat while the scanner is still writing", 0, lockPollsUntilExit)
                     when {
                         request.storageStatRequest.path == TagScanner.NFC.appPath -> response.setStorageStatResponse(
                             StorageProto.StatResponse.newBuilder().setFile(StorageProto.File.newBuilder().setSize(100)))
@@ -97,11 +110,17 @@ class NfcUidScanTest {
                         else -> response.setCommandStatus(CommandStatus.ERROR_STORAGE_NOT_EXIST)
                     }
                 }
-                request.hasAppLockStatusRequest() -> response.setAppLockStatusResponse(AppProto.LockStatusResponse.getDefaultInstance())
+                request.hasAppLockStatusRequest() -> {
+                    if (lockPollsUntilExit > 0) lockPollsUntilExit--
+                    response.setAppLockStatusResponse(
+                        AppProto.LockStatusResponse.newBuilder().setLocked(lockPollsUntilExit > 0)
+                    )
+                }
                 request.hasAppStartRequest() -> {
                     assertEquals(TagScanner.NFC.appPath, request.appStartRequest.name)
                     token = request.appStartRequest.args
                     hasResult = true
+                    if (reportVisibleWhileRunning) lockPollsUntilExit = 2
                     assertTrue(token.matches(Regex("[0-9a-f]{32}")))
                     response.setEmpty(Empty.getDefaultInstance())
                 }

@@ -121,8 +121,8 @@ private suspend fun RpcClient.awaitScanReport(
     send: suspend (FlipperProto.Main) -> BleFailure?,
 ): ScanReport {
     while (true) {
-        // RFID writes directly to a new file. Wait until the FAP has closed it and exited.
-        if (scanner == TagScanner.NFC || !isAppRunning(RPC_TIMEOUT_MS, send)) {
+        // A report may become visible before the FAP finishes writing it.
+        if (!isAppRunning(RPC_TIMEOUT_MS, send)) {
             val report = readScanReport(scanner.reportPath, scanner, send)
             if (report != null && report.request == request) return report
             if (scanner.timeoutPath != scanner.reportPath) {
