@@ -1,0 +1,9 @@
+App(
+    appid="rfid_scan",
+    name="RFID Scan",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="rfid_scan_app",
+    stack_size=2 * 1024,
+    fap_category="RFID",
+    fap_version=(1, 0),
+)

@@ -39,8 +39,10 @@ import dev.flipper.internal.transport.BleSender
 import dev.flipper.internal.util.toInt
 import java.nio.ByteOrder
 import dev.flipper.internal.rpc.finalizationTimeout
+import dev.flipper.internal.rpc.TagScanner
 import dev.flipper.internal.rpc.scanNfcUid
-import dev.flipper.internal.io.saveNfcScanReport
+import dev.flipper.internal.rpc.scanRfid
+import dev.flipper.internal.io.saveScanReport
 import dev.flipper.internal.rpc.isOwnedUploadTemp
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.NonCancellable
@@ -608,16 +610,27 @@ internal class DefaultFlipper(
         rpcClient.getPowerInfo(timeoutMillis) { sendRpcMessage(it, gatt) }
     }
 
-    override suspend fun scanNfcUid(): NfcTagId? = withContext(Dispatchers.Main.immediate) {
+    override suspend fun scanNfcUid(): NfcTagId? = withScanSession { gatt ->
+        rpcClient.scanNfcUid(
+            saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.NFC.storageDirectory, request, bytes) },
+            send = { sendRpcMessage(it, gatt) },
+        )
+    }
+
+    override suspend fun scanRfid(): Boolean = withScanSession { gatt ->
+        rpcClient.scanRfid(
+            saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.RFID.storageDirectory, request, bytes) },
+            send = { sendRpcMessage(it, gatt) },
+        )
+    }
+
+    private suspend fun <T> withScanSession(scan: suspend (BluetoothGatt) -> T): T = withContext(Dispatchers.Main.immediate) {
         val gatt = requireRpcGatt()
         storageMutex.withLock {
             if (requireRpcGatt() !== gatt) {
                 throw FlipperRpcException(FlipperRpcException.Reason.SESSION_CLOSED, "RPC session changed")
             }
-            rpcClient.scanNfcUid(
-                saveReport = { request, bytes -> saveNfcScanReport(context.filesDir, request, bytes) },
-                send = { sendRpcMessage(it, gatt) },
-            )
+            scan(gatt)
         }
     }
 

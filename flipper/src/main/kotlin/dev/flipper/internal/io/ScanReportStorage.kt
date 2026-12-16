@@ -5,16 +5,21 @@ import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal class NfcScanStorageException(cause: IOException) : IOException("Could not save NFC scan report", cause)
+internal class ScanReportStorageException(cause: IOException) : IOException("Could not save scan report", cause)
 
-internal suspend fun saveNfcScanReport(filesDir: File, request: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
-    val directory = File(filesDir, "nfc-scans")
+internal suspend fun saveScanReport(
+    filesDir: File,
+    directoryName: String,
+    request: String,
+    bytes: ByteArray,
+) = withContext(Dispatchers.IO) {
+    val directory = File(filesDir, directoryName)
     val destination = File(directory, "$request.txt")
     try {
-        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Could not create NFC scan directory")
+        if (!directory.mkdirs() && !directory.isDirectory) throw IOException("Could not create scan directory")
         if (destination.exists()) {
             if (destination.length() == bytes.size.toLong() && destination.readBytes().contentEquals(bytes)) return@withContext
-            throw IOException("Conflicting NFC scan report")
+            throw IOException("Conflicting scan report")
         }
         val partial = File.createTempFile(request, ".part", directory)
         try {
@@ -22,11 +27,11 @@ internal suspend fun saveNfcScanReport(filesDir: File, request: String, bytes: B
                 output.write(bytes)
                 output.fd.sync()
             }
-            if (!partial.renameTo(destination)) throw IOException("Could not publish NFC scan report")
+            if (!partial.renameTo(destination)) throw IOException("Could not publish scan report")
         } finally {
             partial.delete()
         }
     } catch (error: IOException) {
-        throw NfcScanStorageException(error)
+        throw ScanReportStorageException(error)
     }
 }

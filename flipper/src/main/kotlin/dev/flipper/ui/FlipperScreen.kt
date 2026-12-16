@@ -50,8 +50,8 @@ import dev.flipper.ui.internal.pages.files.FilesOverview
 import dev.flipper.ui.internal.pages.files.FilesViewModel
 import dev.flipper.ui.internal.pages.files.TransferHistoryPage
 import dev.flipper.ui.internal.pages.files.rememberFilesActions
-import dev.flipper.ui.internal.pages.nfc.NfcScanPanel
-import dev.flipper.ui.internal.pages.nfc.NfcScanViewModel
+import dev.flipper.ui.internal.pages.scan.TagScanPanel
+import dev.flipper.ui.internal.pages.scan.TagScanViewModel
 
 /** One host destination with a scrollable overview and internal device details and file browser pages.
  * The host owns the Flipper client and its lifetime; active file jobs belong to the foreground service.
@@ -64,10 +64,10 @@ fun FlipperScreen(flipper: Flipper, modifier: Modifier = Modifier, connectionCon
         viewModelFactory { initializer { FilesViewModel(flipper, application) } }
     }
     val files: FilesViewModel = viewModel(key = "flipper.files", factory = filesFactory)
-    val nfcFactory = remember(flipper) {
-        viewModelFactory { initializer { NfcScanViewModel(flipper) } }
+    val scanFactory = remember(flipper) {
+        viewModelFactory { initializer { TagScanViewModel(flipper) } }
     }
-    val nfc: NfcScanViewModel = viewModel(key = "flipper.nfc", factory = nfcFactory)
+    val tagScan: TagScanViewModel = viewModel(key = "flipper.tagScan", factory = scanFactory)
     val controller = if (connectionController != null) connectionController else {
         val factory = remember(flipper, application, files) {
             viewModelFactory { initializer { ConnectionViewModel(flipper, application, files.transferBusy) } }
@@ -140,8 +140,8 @@ fun FlipperScreen(flipper: Flipper, modifier: Modifier = Modifier, connectionCon
                     disconnectEnabled = !(state.transferBusy && state.transfer?.userCancelable == false),
                     onShowAllInfo = { allInfoAddress = it })
             }
-            item("nfc-scan") {
-                NfcScanPanel(nfc, enabled = deviceState.isRpcReady && !state.transferBusy && !recovering)
+            item("tag-scan") {
+                TagScanPanel(tagScan, enabled = deviceState.isRpcReady && !state.transferBusy && !recovering)
             }
             item("files-overview") {
                 FilesOverview(state, files, deferredCleanup, onOpen = { showFiles = true }, onOpenHistory = { showHistory = true })

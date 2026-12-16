@@ -8,7 +8,7 @@ import com.flipperdevices.protobuf.storage.StorageProto
 import com.google.protobuf.ByteString
 import dev.flipper.api.model.FlipperRpcException
 import dev.flipper.api.model.NfcTagId
-import dev.flipper.internal.io.saveNfcScanReport
+import dev.flipper.internal.io.saveScanReport
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
@@ -27,7 +27,7 @@ class NfcUidScanTest {
         val device = ScannerDevice(reply = "ISO14443A\n003412AB\n", staleFirst = true)
         val tag = device.scan { id, bytes ->
             assertFalse(device.deleted)
-            saveNfcScanReport(appStorage.root, id, bytes)
+            saveScanReport(appStorage.root, TagScanner.NFC.storageDirectory, id, bytes)
         }
         assertEquals(NfcTagId(NfcTagId.Technology.ISO14443A, "003412AB"), tag)
         val files = File(appStorage.root, "nfc-scans").listFiles().orEmpty()
@@ -81,7 +81,7 @@ class NfcUidScanTest {
             when {
                 request.hasStorageStatRequest() -> {
                     when {
-                        request.storageStatRequest.path == NFC_SCANNER_PATH -> response.setStorageStatResponse(
+                        request.storageStatRequest.path == TagScanner.NFC.appPath -> response.setStorageStatResponse(
                             StorageProto.StatResponse.newBuilder().setFile(StorageProto.File.newBuilder().setSize(100)))
                         hasResult -> response.setStorageStatResponse(StorageProto.StatResponse.newBuilder()
                             .setFile(StorageProto.File.newBuilder().setSize(payload().length)))
@@ -90,7 +90,7 @@ class NfcUidScanTest {
                 }
                 request.hasAppLockStatusRequest() -> response.setAppLockStatusResponse(AppProto.LockStatusResponse.getDefaultInstance())
                 request.hasAppStartRequest() -> {
-                    assertEquals(NFC_SCANNER_PATH, request.appStartRequest.name)
+                    assertEquals(TagScanner.NFC.appPath, request.appStartRequest.name)
                     token = request.appStartRequest.args
                     hasResult = true
                     assertTrue(token.matches(Regex("[0-9a-f]{32}")))

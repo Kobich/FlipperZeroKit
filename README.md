@@ -25,6 +25,13 @@ API и встраивание UI: [flipper/README.md](flipper/README.md). При
 
 Чтение поддерживает ISO 14443-A, ISO 14443-B и ISO 15693. FAP записывает отчёт с технологией и UID на Flipper. Android скачивает файл и сохраняет его как `filesDir/nfc-scans/<id>.txt` во внутреннем хранилище приложения. Статус **Saved in app storage** появляется после записи файла. [NFC UID Scan](firmware/nfc_uid_scan/README.md)
 
+## Сканирование RFID 125 кГц с телефона
+
+1. Один раз скопируйте [rfid_scan.fap](artifacts/rfid_scan.fap?raw=true) на microSD Flipper в `apps/RFID/rfid_scan.fap`. FAP собран для официальной прошивки 1.5.1, API 88.2.
+2. Подключите Flipper по Bluetooth, оставьте его на рабочем столе и нажмите **Scan RFID** рядом с **Scan NFC**. Поднесите метку к Flipper и держите её до результата.
+
+Android запускает чтение через BLE RPC и сохраняет отчёт с **Key type** и полным **Data** в `filesDir/rfid-scans/<id>.txt`. После записи появляется статус **Saved in app storage**. Если импорт прервётся, следующее сканирование сначала сохранит оставшийся отчёт. [RFID Scan](firmware/rfid_scan/README.md)
+
 ## Подключение и lifecycle
 
 В этом проекте: `implementation(project(":flipper"))`.

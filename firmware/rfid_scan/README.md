@@ -1,0 +1,16 @@
+# RFID Scan для Flipper Zero
+
+Для официальной прошивки **1.5.1** скопируйте готовый [rfid_scan.fap](../../artifacts/rfid_scan.fap?raw=true) на microSD по пути `apps/RFID/rfid_scan.fap`.
+
+Из этого каталога FAP можно пересобрать официальным [uFBT](https://github.com/flipperdevices/flipperzero-ufbt) с SDK f7 для 1.5.1.
+
+```sh
+ufbt update --url=https://update.flipperzero.one/builds/firmware/1.5.1/flipper-z-f7-sdk-1.5.1.zip
+ufbt
+```
+
+Файл сборки появится в `dist/rfid_scan.fap`.
+
+Android передаёт 32-символьный идентификатор через `App.Start`. FAP около 12 секунд пытается считать метку штатным LF RFID worker в режиме Auto. При чтении он сохраняет идентификатор запроса, `Key type` и все байты `Data` в uppercase hex с двумя символами на байт. При истечении времени FAP пишет отдельный маркер `/ext/apps_data/rfid_scan.status`.
+
+Android дожидается выхода FAP и проверяет идентификатор. Успешный отчёт `/ext/apps_data/rfid_scan.txt` удаляется с Flipper после записи в `filesDir/rfid-scans/<id>.txt`. Если загрузка или запись прервалась, Android импортирует отчёт по его исходному идентификатору и удаляет с microSD перед следующим запуском RFID. Повторный импорт тех же байтов использует уже сохранённый файл.
