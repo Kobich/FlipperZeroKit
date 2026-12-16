@@ -612,7 +612,7 @@ internal class DefaultFlipper(
 
     override suspend fun scanNfcUid(): NfcTagId? = scanNfcUid {}
 
-    override suspend fun scanNfcUid(onReportRecovered: () -> Unit): NfcTagId? = withScanSession { gatt ->
+    override suspend fun scanNfcUid(onReportRecovered: () -> Unit): NfcTagId? = withStorageSession { gatt ->
         rpcClient.scanNfcUid(
             saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.NFC.storageDirectory, request, bytes) },
             onReportRecovered = onReportRecovered,
@@ -622,7 +622,7 @@ internal class DefaultFlipper(
 
     override suspend fun scanRfid(): Boolean = scanRfid {}
 
-    override suspend fun scanRfid(onReportRecovered: () -> Unit): Boolean = withScanSession { gatt ->
+    override suspend fun scanRfid(onReportRecovered: () -> Unit): Boolean = withStorageSession { gatt ->
         rpcClient.scanRfid(
             saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.RFID.storageDirectory, request, bytes) },
             onReportRecovered = onReportRecovered,
@@ -630,13 +630,13 @@ internal class DefaultFlipper(
         )
     }
 
-    private suspend fun <T> withScanSession(scan: suspend (BluetoothGatt) -> T): T = withContext(Dispatchers.Main.immediate) {
+    private suspend fun <T> withStorageSession(operation: suspend (BluetoothGatt) -> T): T = withContext(Dispatchers.Main.immediate) {
         val gatt = requireRpcGatt()
         storageMutex.withLock {
             if (requireRpcGatt() !== gatt) {
                 throw FlipperRpcException(FlipperRpcException.Reason.SESSION_CLOSED, "RPC session changed")
             }
-            scan(gatt)
+            operation(gatt)
         }
     }
 
@@ -676,6 +676,18 @@ internal class DefaultFlipper(
                 rpcClient.listFiles(path, timeoutMillis) { sendRpcMessage(it, gatt) }
             }
         }
+
+    override suspend fun deleteFile(path: String, expectedDeviceAddress: String?, expectedSizeBytes: Long?) {
+        checkPath(path)
+        require('\\' !in path && path.lastIndexOf('/') > 0) { "Select a file inside a storage folder." }
+        withStorageSession { gatt ->
+            val address = (connection.value as? BleConnectionState.Connected)?.device?.address
+            if (expectedDeviceAddress != null && !expectedDeviceAddress.equals(address, ignoreCase = true)) {
+                throw IOException("The connected Flipper changed. Refresh the file list.")
+            }
+            rpcClient.deleteRegularFile(path, expectedSizeBytes) { sendRpcMessage(it, gatt) }
+        }
+    }
 
     private fun abortTransfer(gatt: BluetoothGatt) {
         if (isCurrentGatt(gatt)) {

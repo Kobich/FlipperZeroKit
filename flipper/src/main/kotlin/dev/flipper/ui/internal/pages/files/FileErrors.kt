@@ -6,6 +6,19 @@ import dev.flipper.internal.io.ProviderBusyException
 import dev.flipper.internal.io.ProviderTimeoutException
 import java.io.FileNotFoundException
 
+internal fun deleteFileErrorMessage(error: Exception): String = when (error) {
+    is IllegalArgumentException, is IllegalStateException, is UnsupportedOperationException ->
+        error.message ?: "Could not delete the file."
+    is FlipperRpcException -> when (error.reason) {
+        FlipperRpcException.Reason.NOT_READY, FlipperRpcException.Reason.SESSION_CLOSED,
+        FlipperRpcException.Reason.SEND_FAILED, FlipperRpcException.Reason.TIMEOUT,
+        FlipperRpcException.Reason.UNEXPECTED_RESPONSE -> "Could not confirm deletion. Reconnect if needed, then refresh the folder."
+        FlipperRpcException.Reason.REMOTE_ERROR -> if (error.statusCode == CommandStatus.ERROR_STORAGE_DENIED_VALUE)
+            "Flipper denied permission to delete this file." else fileErrorMessage(error)
+    }
+    else -> fileErrorMessage(error)
+}
+
 internal fun fileErrorMessage(error: Throwable): String {
     // A finalization failure deliberately carries the path that must be inspected, not auto-deleted.
     if (error.message?.startsWith("Finalization failed.") == true) return error.message.orEmpty()

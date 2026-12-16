@@ -120,6 +120,12 @@
     <string name="flipper_files_copy_result">Copy transfer result</string>
     <string name="flipper_files_open_folder">Open folder</string>
     <string name="flipper_files_download">Download file</string>
+    <string name="flipper_files_delete">Delete</string>
+    <string name="flipper_files_delete_item">Delete %1$s</string>
+    <string name="flipper_files_delete_title">Delete file from Flipper?</string>
+    <string name="flipper_files_delete_confirm">%1$s will be permanently deleted.</string>
+    <string name="flipper_files_deleting">Deleting %1$s…</string>
+    <string name="flipper_files_deleted">Deleted %1$s from Flipper</string>
     <string name="flipper_files_open">Open files</string>
     <string name="flipper_files_destination">Destination: %1$s</string>
     <string name="flipper_files_name_hint">Use 1–255 ASCII characters without path separators.</string>

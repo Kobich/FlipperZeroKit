@@ -101,6 +101,7 @@ fun FlipperScreen(flipper: Flipper, modifier: Modifier = Modifier, connectionCon
     var showHistory by rememberSaveable { mutableStateOf(false) }
     val closeFiles = {
         if (state.isPreparingUpload || state.showUploadDialog) files.clearUpload()
+        files.dismissDelete()
         showFiles = false
     }
     var allInfoAddress by rememberSaveable { mutableStateOf<String?>(null) }
@@ -141,7 +142,7 @@ fun FlipperScreen(flipper: Flipper, modifier: Modifier = Modifier, connectionCon
                     onShowAllInfo = { allInfoAddress = it })
             }
             item("tag-scan") {
-                TagScanPanel(tagScan, enabled = deviceState.isRpcReady && !state.transferBusy && !recovering)
+                TagScanPanel(tagScan, enabled = deviceState.isRpcReady && !state.transferBusy && state.deleting == null && !recovering)
             }
             item("files-overview") {
                 FilesOverview(state, files, deferredCleanup, onOpen = { showFiles = true }, onOpenHistory = { showHistory = true })

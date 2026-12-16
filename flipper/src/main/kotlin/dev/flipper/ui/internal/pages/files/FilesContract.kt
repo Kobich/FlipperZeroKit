@@ -5,6 +5,10 @@ import dev.flipper.api.model.StorageEntry
 
 internal data class SelectedUpload(val uri: Uri, val originalName: String, val sizeBytes: Long?)
 
+internal data class FileDeletion(val folder: String, val file: StorageEntry, val deviceAddress: String) {
+    val path: String get() = "${folder.trimEnd('/')}/${file.name}"
+}
+
 internal fun isValidUploadName(name: String): Boolean =
     name.isNotBlank() && name.length <= 255 && name != "." && name != ".." &&
         name.all { it.code in 32..126 && it != '/' && it != '\\' }
@@ -34,6 +38,11 @@ internal data class FilesUiState(
     val upload: SelectedUpload? = null,
     val showUploadDialog: Boolean = false,
     val deviceAddress: String? = null,
+    val pendingDeletion: FileDeletion? = null,
+    val deleting: FileDeletion? = null,
+    val deletedFileName: String? = null,
+    val deletionError: String? = null,
 ) {
     val isPreparingDocument: Boolean get() = isPreparingUpload || isPreparingDownload
+    val canBrowse: Boolean get() = rpcReady && !isPreparingDocument && !transferBusy && deleting == null
 }

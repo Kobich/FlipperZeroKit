@@ -295,4 +295,50 @@ class StorageRpcTest {
             }
         }
     }
+
+    @Test fun deleteChecksFileAndWaitsForNonRecursiveDeleteReply() = runBlocking<Unit> {
+        val path = "/ext/apps_data/old-report.txt"
+        val deleteSent = CompletableDeferred<Int>()
+        val deletion = async {
+            client.deleteRegularFile(path, expectedSizeBytes = 5L) { request ->
+                when {
+                    request.hasStorageStatRequest() -> {
+                        assertEquals(path, request.storageStatRequest.path)
+                        client.onMessage(reply(request.commandId).setStorageStatResponse(
+                            StorageProto.StatResponse.newBuilder().setFile(StorageProto.File.newBuilder().setSize(5))
+                        ).build())
+                    }
+                    request.hasStorageDeleteRequest() -> {
+                        assertEquals(path, request.storageDeleteRequest.path)
+                        assertFalse(request.storageDeleteRequest.recursive)
+                        deleteSent.complete(request.commandId)
+                    }
+                    else -> fail("Unexpected request ${request.contentCase}")
+                }
+                null
+            }
+        }
+        val requestId = withTimeout(1_000) { deleteSent.await() }
+        assertFalse(deletion.isCompleted)
+        client.onMessage(reply(requestId).setEmpty(FlipperProto.Empty.getDefaultInstance()).build())
+        withTimeout(1_000) { deletion.await() }
+    }
+
+    @Test fun deleteDoesNotSendDeleteForDirectoryOrChangedSize() = runBlocking<Unit> {
+        val entries = listOf(
+            StorageProto.File.newBuilder().setType(StorageProto.File.FileType.DIR).setSize(5),
+            StorageProto.File.newBuilder().setType(StorageProto.File.FileType.FILE).setSize(6),
+        )
+        for (entry in entries) {
+            val error = runCatching {
+                client.deleteRegularFile("/ext/selected.txt", expectedSizeBytes = 5L) { request ->
+                    assertTrue(request.hasStorageStatRequest())
+                    client.onMessage(reply(request.commandId)
+                        .setStorageStatResponse(StorageProto.StatResponse.newBuilder().setFile(entry)).build())
+                    null
+                }
+            }.exceptionOrNull()
+            assertTrue(error is IllegalStateException)
+        }
+    }
 }

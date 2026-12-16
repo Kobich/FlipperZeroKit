@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import dev.flipper.api.Flipper
 import dev.flipper.api.model.BleConnectionState
 import dev.flipper.api.model.RpcStatus
+import dev.flipper.api.model.StorageEntry
 import dev.flipper.internal.io.ProviderIo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -44,6 +45,9 @@ internal class FilesViewModel(private val flipper: Flipper, application: Applica
                 if (address != null) lastDevice = address
                 local.update { it.copy(rpcReady = address != null, deviceAddress = address, files = emptyList(),
                     hasLoaded = false, isLoading = false, error = null,
+                    pendingDeletion = null,
+                    deletedFileName = if (changedDevice) null else it.deletedFileName,
+                    deletionError = if (changedDevice) null else it.deletionError,
                     path = if (changedDevice) "/ext" else it.path) }
                 if (address != null) refresh()
             }
@@ -58,11 +62,13 @@ internal class FilesViewModel(private val flipper: Flipper, application: Applica
             }
         }
     }
-    private fun available() = local.value.rpcReady && !local.value.isPreparingDocument && !transferBusy.value
+    private fun available() = local.value.canBrowse && !transferBusy.value
+
     fun open(path: String) {
         if (!available()) return
         listing?.cancel()
-        local.update { it.copy(path = path, files = emptyList(), hasLoaded = false, error = null) }
+        local.update { it.copy(path = path, files = emptyList(), hasLoaded = false, error = null,
+            pendingDeletion = null, deletedFileName = null, deletionError = null) }
         refresh()
     }
     fun refresh() {
@@ -77,6 +83,51 @@ internal class FilesViewModel(private val flipper: Flipper, application: Applica
             catch (error: Exception) { local.update { it.copy(isLoading = false, error = fileErrorMessage(error)) } }
         }
     }
+
+    fun requestDelete(folder: String, file: StorageEntry, deviceAddress: String?) {
+        val screen = local.value
+        if (!available() || !screen.hasLoaded || file.isDirectory || deviceAddress == null ||
+            screen.deviceAddress != deviceAddress || screen.path != folder || file !in screen.files) return
+        local.update { it.copy(pendingDeletion = FileDeletion(folder, file, deviceAddress)) }
+    }
+
+    fun dismissDelete() {
+        local.update { it.copy(pendingDeletion = null) }
+    }
+
+    fun confirmDelete() {
+        val screen = local.value
+        val deletion = screen.pendingDeletion ?: return
+        if (!available() || !screen.hasLoaded || screen.deviceAddress != deletion.deviceAddress ||
+            screen.path != deletion.folder || deletion.file !in screen.files) {
+            dismissDelete()
+            return
+        }
+        local.update { it.copy(pendingDeletion = null, deleting = deletion, deletedFileName = null, deletionError = null) }
+        viewModelScope.launch {
+            try {
+                flipper.deleteFile(deletion.path, expectedDeviceAddress = deletion.deviceAddress,
+                    expectedSizeBytes = deletion.file.sizeBytes)
+                local.update {
+                    if (lastDevice == deletion.deviceAddress && it.path == deletion.folder)
+                        it.copy(files = it.files - deletion.file, deletedFileName = deletion.file.name)
+                    else it
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                local.update {
+                    if (lastDevice == deletion.deviceAddress && it.path == deletion.folder)
+                        it.copy(deletionError = deleteFileErrorMessage(error))
+                    else it
+                }
+            } finally {
+                local.update { it.copy(deleting = null) }
+            }
+            refresh()
+        }
+    }
+
     fun selectUpload(uri: Uri) {
         val request = ++selectionRequest
         picking?.cancel()

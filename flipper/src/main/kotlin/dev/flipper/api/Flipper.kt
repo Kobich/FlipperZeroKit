@@ -73,6 +73,14 @@ interface Flipper {
     suspend fun ping(timeoutMillis: Long = 10_000L)
     suspend fun listFiles(path: String, timeoutMillis: Long = 30_000L, expectedDeviceAddress: String? = null): List<StorageEntry>
 
+    /**
+     * Permanently deletes one file by absolute ASCII path and waits for the Flipper's reply.
+     * The remote file type and optional expected size are checked before deletion.
+     * Pass the address used to list the file to prevent deletion after a device switch.
+     */
+    suspend fun deleteFile(path: String, expectedDeviceAddress: String? = null, expectedSizeBytes: Long? = null): Unit =
+        throw UnsupportedOperationException("This Flipper client does not support deleting files")
+
     /** Streams on IO; the caller owns/ closes the stream. Success includes size and MD5 verification.
      * Cancellation/failure during transfer disconnects this session; a partial destination may remain.
      * timeoutMillis=0 has no total duration limit; stalled streaming exchanges still fail after 60s.

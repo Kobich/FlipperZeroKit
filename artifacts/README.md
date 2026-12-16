@@ -1,8 +1,17 @@
 # Пробная сборка FlipperZeroKit
 
-[Скачать APK](FlipperZeroKit-debug.apk?raw=true).
-[Дополнительный APK release/R8](FlipperZeroKit-release.apk?raw=true).
+[Скачать APK 1.16](FlipperZeroKit-debug.apk?raw=true).
+[APK 1.15 release/R8](FlipperZeroKit-release.apk?raw=true).
 [Контрольные файлы ZIP](flipper-test-files.zip?raw=true).
+
+## Прототип 1.16
+
+Подписанный debug APK с удалением выбранного файла с Flipper из **Files**.
+
+- Application ID `dev.flipper.zerokit.sample`.
+- Версия `1.16-prototype`, код 17.
+- APK SHA-256 `028ae36d91d3a2c23c8f0bfac55115157ea01e5c228ebda2a20cec611d683147`.
+- Сертификат совпадает с опубликованным debug APK 1.15.
 
 ## History Preview
 

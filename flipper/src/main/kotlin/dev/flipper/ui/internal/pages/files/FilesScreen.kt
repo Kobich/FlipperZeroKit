@@ -32,12 +32,14 @@ import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -115,9 +117,10 @@ internal fun rememberFilesActions(viewModel: FilesViewModel, state: FilesUiState
 @Composable
 internal fun FilesControls(state: FilesUiState, viewModel: FilesViewModel, actions: FilesActions, deferredCleanup: Int) {
     val context = LocalContext.current
-    val enabled = state.rpcReady && !state.isPreparingDocument && !state.transferBusy
+    val enabled = state.canBrowse
+    val operationError = state.deletionError ?: state.error
     val copyResult = {
-        val report = "Device: ${state.deviceAddress}\nPath: ${state.path}\nError: ${state.error}\nTransfer: ${state.transfer}"
+        val report = "Device: ${state.deviceAddress}\nPath: ${state.path}\nError: $operationError\nTransfer: ${state.transfer}"
         context.getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Flipper file result", report))
     }
@@ -129,11 +132,17 @@ internal fun FilesControls(state: FilesUiState, viewModel: FilesViewModel, actio
         }
         state.transfer?.takeIf { it.active }?.let { TransferProgress(it, viewModel::cancelTransfer) }
 
-        state.error?.let { error ->
+        operationError?.let { error ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(error, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 if (state.transfer?.active != true) CopyResultButton(copyResult)
             }
+        }
+        state.deleting?.let {
+            Text(stringResource(R.string.flipper_files_deleting, it.file.name), style = MaterialTheme.typography.bodySmall)
+        }
+        state.deletedFileName?.let {
+            Text(stringResource(R.string.flipper_files_deleted, it), style = MaterialTheme.typography.bodySmall)
         }
         if (deferredCleanup > 0) {
             Text("Files pending cleanup: $deferredCleanup. Cleanup will resume when Flipper is available.",
@@ -145,8 +154,8 @@ internal fun FilesControls(state: FilesUiState, viewModel: FilesViewModel, actio
         }
         if (state.transferBusy && state.transfer?.active == false) Text("Finishing operation…", style = MaterialTheme.typography.bodySmall)
         if (state.isPreparingDocument) Text("Preparing document…", style = MaterialTheme.typography.bodySmall)
-        if (state.isLoading || state.isPreparingDocument) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (state.rpcReady && state.hasLoaded && !state.isLoading && state.files.isEmpty() && state.error == null) {
+        if (state.isLoading || state.isPreparingDocument || state.deleting != null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (state.rpcReady && state.hasLoaded && !state.isLoading && state.files.isEmpty() && operationError == null) {
             Text(stringResource(R.string.flipper_files_empty), style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -154,6 +163,25 @@ internal fun FilesControls(state: FilesUiState, viewModel: FilesViewModel, actio
         UploadDialog(state.upload, state.path, actions, enabled, onDismiss = {
             viewModel.clearUpload()
         }, onSend = { viewModel.hideUploadDialog(); actions.upload() })
+    }
+    state.pendingDeletion?.let { deletion ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDelete,
+            title = { Text(stringResource(R.string.flipper_files_delete_title)) },
+            text = { Text(stringResource(R.string.flipper_files_delete_confirm, deletion.path),
+                Modifier.verticalScroll(rememberScrollState())) },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmDelete, enabled = enabled && state.hasLoaded,
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                    Text(stringResource(R.string.flipper_files_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissDelete) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 }
 
@@ -249,28 +277,35 @@ internal fun CopyResultButton(onClick: () -> Unit) {
 }
 
 @Composable
-internal fun FileRow(file: StorageEntry, enabled: Boolean, onClick: () -> Unit) {
+internal fun FileRow(file: StorageEntry, enabled: Boolean, deleteEnabled: Boolean, onClick: () -> Unit, onDelete: () -> Unit) {
     val actionLabel = stringResource(if (file.isDirectory) R.string.flipper_files_open_folder else R.string.flipper_files_download)
     val contentColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
     val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
     Column {
-        Row(
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                .clickable(enabled = enabled, role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(if (file.isDirectory) Icons.Outlined.Folder else Icons.AutoMirrored.Outlined.InsertDriveFile, contentDescription = null,
-                modifier = Modifier.size(20.dp), tint = secondaryColor)
-            Text(file.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis, color = contentColor)
-            if (!file.isDirectory) {
-                Text(Formatter.formatShortFileSize(rememberFileSizeContext(), file.sizeBytes),
-                    style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp)
+                    .clickable(enabled = enabled, role = Role.Button, onClickLabel = actionLabel, onClick = onClick)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(if (file.isDirectory) Icons.Outlined.Folder else Icons.AutoMirrored.Outlined.InsertDriveFile, contentDescription = null,
+                    modifier = Modifier.size(20.dp), tint = secondaryColor)
+                Text(file.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis, color = contentColor)
+                if (!file.isDirectory) {
+                    Text(Formatter.formatShortFileSize(rememberFileSizeContext(), file.sizeBytes),
+                        style = MaterialTheme.typography.bodySmall, color = secondaryColor)
+                }
+                Icon(if (file.isDirectory) Icons.Outlined.ChevronRight else Icons.Outlined.FileDownload, contentDescription = null,
+                    modifier = Modifier.size(18.dp), tint = secondaryColor)
             }
-            Icon(if (file.isDirectory) Icons.Outlined.ChevronRight else Icons.Outlined.FileDownload, contentDescription = null,
-                modifier = Modifier.size(18.dp), tint = secondaryColor)
+            if (!file.isDirectory) {
+                IconButton(onClick = onDelete, enabled = deleteEnabled, modifier = Modifier.padding(end = 4.dp)) {
+                    Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.flipper_files_delete_item, file.name))
+                }
+            }
         }
         HorizontalDivider(Modifier.padding(start = 48.dp, end = 16.dp))
     }
@@ -289,9 +324,11 @@ internal fun FilesPage(state: FilesUiState, viewModel: FilesViewModel, actions: 
         FilesControls(state, viewModel, actions, deferredCleanup)
         LazyColumn(Modifier.weight(1f), state = listState) {
             items(state.files, key = { state.path + "/" + it.name }) { file ->
-                FileRow(file, state.rpcReady && !state.isPreparingDocument && state.transfer?.active != true) {
-                    if (file.isDirectory) viewModel.open(state.path.trimEnd('/') + "/" + file.name) else actions.download(file)
-                }
+                FileRow(file, enabled = state.canBrowse, deleteEnabled = state.canBrowse && state.hasLoaded,
+                    onClick = {
+                        if (file.isDirectory) viewModel.open(state.path.trimEnd('/') + "/" + file.name) else actions.download(file)
+                    },
+                    onDelete = { viewModel.requestDelete(state.path, file, state.deviceAddress) })
             }
         }
     }

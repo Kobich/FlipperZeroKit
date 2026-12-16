@@ -271,6 +271,15 @@ internal class RpcClient(private val idleTimeoutMillis: Long = 60_000L, private 
         }) { message -> expect(message, finalSent && message.hasEmpty() && !message.hasNext) }
     }
 
+    suspend fun deleteRegularFile(path: String, expectedSizeBytes: Long?, send: suspend (FlipperProto.Main) -> BleFailure?) {
+        val file = stat(path, 5_000L, send)
+        check(!file.isDirectory) { "The selected path is a folder. Refresh the file list." }
+        check(expectedSizeBytes == null || file.sizeBytes == expectedSizeBytes) {
+            "The file changed on Flipper. Refresh the folder and select it again."
+        }
+        deleteFile(path, send)
+    }
+
     suspend fun deleteFile(path: String, send: suspend (FlipperProto.Main) -> BleFailure?) {
         exchange(15_000, { id -> sendChecked(FlipperProto.Main.newBuilder().setCommandId(id)
             .setStorageDeleteRequest(StorageProto.DeleteRequest.newBuilder().setPath(path).setRecursive(false)).build(), send)
