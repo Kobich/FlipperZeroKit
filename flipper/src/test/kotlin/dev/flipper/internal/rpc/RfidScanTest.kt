@@ -40,6 +40,23 @@ class RfidScanTest {
         assertEquals("${device.requestId}\n$tag", files.single().readText())
     }
 
+    @Test fun savesNativeRfidMetadataButDeletesOnlyTheTransientReport() = runBlocking {
+        val device = ScannerDevice(tag + "Time: 1797465600\nRead: FULL\nSaved: /ext/lfrfid/Scan_{id}.rfid\n")
+        assertTrue(device.scan(save = ::save))
+        val report = File(appStorage.root, scanner.storageDirectory).listFiles().orEmpty().single().readText()
+        assertTrue(report.contains("Data: 00010203A0FF00\n"))
+        assertTrue(report.endsWith("Scan_${device.requestId}.rfid\n"))
+        assertEquals(listOf(scanner.reportPath), device.deletions)
+    }
+
+    @Test fun sdFailurePreservesReportWithoutClaimingCardWasSaved() = runBlocking {
+        val device = ScannerDevice(tag + "Time: 1797465600\nRead: FULL\nSaved: FAILED\n")
+        val failure = runCatching { device.scan(save = ::save) }.exceptionOrNull()
+        assertTrue(failure is CardSaveException)
+        assertTrue(File(appStorage.root, scanner.storageDirectory).listFiles().orEmpty().single().exists())
+        assertEquals(listOf(scanner.reportPath), device.deletions)
+    }
+
     @Test fun noTagConsumesOnlyTheCurrentTimeoutMarker() = runBlocking {
         val device = ScannerDevice("TIMEOUT\n", staleRead = "$staleId\nTIMEOUT\n")
         assertFalse(device.scan { _, _ -> error("A timeout has no tag data to save") })
@@ -136,7 +153,7 @@ class RfidScanTest {
                     requestId = request.appStartRequest.args
                     assertTrue(requestId.matches(Regex("[0-9a-f]{32}")))
                     val path = if (reply == "TIMEOUT\n") scanner.timeoutPath else scanner.reportPath
-                    files[path] = "$requestId\n$reply"
+                    files[path] = "$requestId\n$reply".replace("{id}", requestId)
                     running = true
                     response.setEmpty(Empty.getDefaultInstance())
                 }

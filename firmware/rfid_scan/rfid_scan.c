@@ -2,13 +2,16 @@
 #include <lfrfid/lfrfid_worker.h>
 #include <storage/storage.h>
 #include <stdlib.h>
+#include <lfrfid/lfrfid_dict_file.h>
+#include "../scan_display.h"
+#include <furi_hal_rtc.h>
 #include <string.h>
 
 #define REPORT_PATH EXT_PATH("apps_data/rfid_scan.txt")
 #define STATUS_PATH EXT_PATH("apps_data/rfid_scan.status")
 #define SCAN_MS     12000U
 #define TAG_FOUND   1U
-#define REPORT_MAX  256U
+#define REPORT_MAX  512U
 
 typedef struct {
     FuriEventFlag* events;
@@ -78,16 +81,32 @@ int32_t rfid_scan_app(void* args) {
     }
 
     ProtocolDict* dict = protocol_dict_alloc(lfrfid_protocols, LFRFIDProtocolMax);
+    ScanDisplay display;
+    scan_display_open(&display, "RFID 125 kHz");
     const ProtocolId protocol = scan_tag(dict);
+    const char* status = "No tag found";
     FuriString* report = furi_string_alloc_printf("%s\n", request);
     const char* path = STATUS_PATH;
     if(protocol == PROTOCOL_NO) {
         furi_string_cat_str(report, "TIMEOUT\n");
     } else {
         append_tag(report, dict, protocol);
+        FuriString* destination = furi_string_alloc_printf(EXT_PATH("lfrfid/Scan_%s.rfid"), request);
+        const char* filename = furi_string_get_cstr(destination);
+        FuriString* temp = furi_string_alloc_printf("%s.tmp", filename);
+        const char* staging = furi_string_get_cstr(temp);
+        bool saved = storage_simply_mkdir(storage, EXT_PATH("lfrfid")) &&
+                     storage_common_stat(storage, staging, &info) == FSE_NOT_EXIST &&
+                     publish_scan(storage, staging, filename, lfrfid_dict_file_save(dict, protocol, staging));
+        furi_string_cat_printf(report, "Time: %lu\n", (unsigned long)furi_hal_rtc_get_timestamp());
+        furi_string_cat_printf(report, "Read: FULL\nSaved: %s\n", saved ? filename : "FAILED");
+        status = saved ? "Saved in RFID" : "SD save failed";
+        furi_string_free(temp);
+        furi_string_free(destination);
         path = REPORT_PATH;
     }
     const bool ok = write_new_file(storage, path, report);
+    scan_display_close(&display, ok ? status : "Report failed");
     furi_string_free(report);
     protocol_dict_free(dict);
     furi_record_close(RECORD_STORAGE);

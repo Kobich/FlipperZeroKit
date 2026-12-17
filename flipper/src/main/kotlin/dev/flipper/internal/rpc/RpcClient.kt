@@ -7,6 +7,7 @@ import com.flipperdevices.protobuf.system.SystemProto
 import com.google.protobuf.ByteString
 import dev.flipper.api.model.BleFailure
 import dev.flipper.api.model.DeviceInfo
+import dev.flipper.internal.io.UploadedFile
 import dev.flipper.api.model.FlipperRpcException
 import dev.flipper.api.model.FlipperRpcException.Reason
 import dev.flipper.api.model.PowerInfo
@@ -271,12 +272,27 @@ internal class RpcClient(private val idleTimeoutMillis: Long = 60_000L, private 
         }) { message -> expect(message, finalSent && message.hasEmpty() && !message.hasNext) }
     }
 
-    suspend fun deleteRegularFile(path: String, expectedSizeBytes: Long?, send: suspend (FlipperProto.Main) -> BleFailure?) {
+    suspend fun deleteUploadedFile(
+        path: String,
+        expectedSizeBytes: Long?,
+        uid: String,
+        upload: UploadedFile?,
+        revoke: suspend (UploadedFile) -> Unit,
+        send: suspend (FlipperProto.Main) -> BleFailure?,
+    ) {
+        check(upload != null && upload.belongsTo(uid, path)) {
+            "Only files uploaded by this app can be deleted."
+        }
         val file = stat(path, 5_000L, send)
-        check(!file.isDirectory) { "The selected path is a folder. Refresh the file list." }
-        check(expectedSizeBytes == null || file.sizeBytes == expectedSizeBytes) {
+        check(!file.isDirectory && upload.size == file.sizeBytes &&
+            (expectedSizeBytes == null || file.sizeBytes == expectedSizeBytes)) {
             "The file changed on Flipper. Refresh the folder and select it again."
         }
+        check(upload.md5 == md5(path, finalizationTimeout(file.sizeBytes), send)) {
+            "File contents changed. Deletion blocked."
+        }
+        // A disconnect after Delete can leave the outcome unknown. Fail closed on retry.
+        revoke(upload)
         deleteFile(path, send)
     }
 

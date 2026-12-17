@@ -86,7 +86,7 @@ internal class FilesViewModel(private val flipper: Flipper, application: Applica
 
     fun requestDelete(folder: String, file: StorageEntry, deviceAddress: String?) {
         val screen = local.value
-        if (!available() || !screen.hasLoaded || file.isDirectory || deviceAddress == null ||
+        if (!available() || !screen.hasLoaded || file.isDirectory || !file.canDelete || deviceAddress == null ||
             screen.deviceAddress != deviceAddress || screen.path != folder || file !in screen.files) return
         local.update { it.copy(pendingDeletion = FileDeletion(folder, file, deviceAddress)) }
     }

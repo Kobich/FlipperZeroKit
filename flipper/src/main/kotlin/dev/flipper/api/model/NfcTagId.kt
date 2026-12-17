@@ -6,5 +6,7 @@ data class NfcTagId(val technology: Technology, val uidHex: String) {
         ISO14443A,
         ISO14443B,
         ISO15693,
+        FELICA,
+        ST25TB,
     }
 }

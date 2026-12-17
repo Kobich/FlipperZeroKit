@@ -40,8 +40,8 @@ android {
         applicationId = "dev.flipper.zerokit.sample"
         minSdk = 23
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.16-prototype"
+        versionCode = 18
+        versionName = "1.17-prototype"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

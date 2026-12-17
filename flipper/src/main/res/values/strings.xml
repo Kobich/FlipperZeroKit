@@ -158,4 +158,5 @@
     <string name="flipper_rfid_scan_failed">Flipper could not complete the RFID scan. Check the connection and try again.</string>
     <string name="flipper_rfid_scan_cannot_start">Flipper could not start RFID Scan. Check that the FAP matches its firmware.</string>
     <string name="flipper_rfid_scan_save_failed">Could not save to app storage. Tap Scan RFID to try again.</string>
+    <string name="flipper_scan_sd_failed">Report saved on phone. Could not save tag on Flipper.</string>
 </resources>

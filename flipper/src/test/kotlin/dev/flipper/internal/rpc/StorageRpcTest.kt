@@ -1,5 +1,6 @@
 package dev.flipper.internal.rpc
 
+import dev.flipper.internal.io.UploadedFile
 import com.flipperdevices.protobuf.FlipperProto
 import com.flipperdevices.protobuf.storage.StorageProto
 import com.flipperdevices.protobuf.system.SystemProto
@@ -296,11 +297,44 @@ class StorageRpcTest {
         }
     }
 
+    private val owned = UploadedFile("A", "/ext/apps_data/old-report.txt", 5, "a".repeat(32), 10)
+
+    @Test fun deletionRejectsUntrackedFilesOtherDevicesAndDifferentPathsBeforeRpc() = runBlocking {
+        for (record in listOf(null, owned.copy(uid = "B"), owned.copy(path = "/ext/other"))) {
+            val error = runCatching {
+                client.deleteUploadedFile(owned.path, 5, "A", record, { fail("Unexpected revoke") }) {
+                    fail("Unexpected RPC")
+                    null
+                }
+            }.exceptionOrNull()
+            assertTrue(error is IllegalStateException)
+        }
+    }
+
+    @Test fun deletionRejectsSameSizeReplacementBeforeDelete() = runBlocking {
+        val error = runCatching {
+            client.deleteUploadedFile(owned.path, 5, "A", owned, { fail("Unexpected revoke") }) { request ->
+                val response = reply(request.commandId)
+                when {
+                    request.hasStorageStatRequest() -> response.setStorageStatResponse(
+                        StorageProto.StatResponse.newBuilder().setFile(StorageProto.File.newBuilder().setSize(5)))
+                    request.hasStorageMd5SumRequest() -> response.setStorageMd5SumResponse(
+                        StorageProto.Md5sumResponse.newBuilder().setMd5Sum("b".repeat(32)))
+                    else -> fail("Unexpected delete")
+                }
+                client.onMessage(response.build())
+                null
+            }
+        }.exceptionOrNull()
+        assertTrue(error is IllegalStateException)
+    }
+
     @Test fun deleteChecksFileAndWaitsForNonRecursiveDeleteReply() = runBlocking<Unit> {
         val path = "/ext/apps_data/old-report.txt"
         val deleteSent = CompletableDeferred<Int>()
         val deletion = async {
-            client.deleteRegularFile(path, expectedSizeBytes = 5L) { request ->
+            var revoked = false
+            client.deleteUploadedFile(path, 5, "A", owned, { revoked = true }) { request ->
                 when {
                     request.hasStorageStatRequest() -> {
                         assertEquals(path, request.storageStatRequest.path)
@@ -308,7 +342,10 @@ class StorageRpcTest {
                             StorageProto.StatResponse.newBuilder().setFile(StorageProto.File.newBuilder().setSize(5))
                         ).build())
                     }
+                    request.hasStorageMd5SumRequest() -> client.onMessage(reply(request.commandId)
+                        .setStorageMd5SumResponse(StorageProto.Md5sumResponse.newBuilder().setMd5Sum(owned.md5)).build())
                     request.hasStorageDeleteRequest() -> {
+                        assertTrue(revoked)
                         assertEquals(path, request.storageDeleteRequest.path)
                         assertFalse(request.storageDeleteRequest.recursive)
                         deleteSent.complete(request.commandId)
@@ -331,7 +368,7 @@ class StorageRpcTest {
         )
         for (entry in entries) {
             val error = runCatching {
-                client.deleteRegularFile("/ext/selected.txt", expectedSizeBytes = 5L) { request ->
+                client.deleteUploadedFile(owned.path, 5, "A", owned, { fail("Unexpected revoke") }) { request ->
                     assertTrue(request.hasStorageStatRequest())
                     client.onMessage(reply(request.commandId)
                         .setStorageStatResponse(StorageProto.StatResponse.newBuilder().setFile(entry)).build())

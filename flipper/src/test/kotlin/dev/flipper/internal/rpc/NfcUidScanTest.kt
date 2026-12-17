@@ -37,6 +37,16 @@ class NfcUidScanTest {
         assertTrue(device.deleted)
     }
 
+    @Test fun nativeCardReportPreservesMetadataAndLeadingZeroes() = runBlocking {
+        val device = ScannerDevice(reply = "ISO14443A\n003412AB\nProtocol: NTAG/Ultralight\n" +
+            "ATQA: 0044\nSAK: 00\nTime: 1797465600\nRead: PARTIAL\nSaved: /ext/nfc/Scan_{id}.nfc\n")
+        val tag = device.scan { id, bytes ->
+            assertTrue(bytes.decodeToString().endsWith("Saved: /ext/nfc/Scan_$id.nfc\n"))
+        }
+        assertEquals("003412AB", tag?.uidHex)
+        assertTrue(device.deleted)
+    }
+
     @Test fun waitsForScannerToExitBeforeCheckingItsReport() = runBlocking {
         val device = ScannerDevice(reply = "ISO14443A\n003412AB\n", reportVisibleWhileRunning = true)
 
@@ -144,7 +154,7 @@ class NfcUidScanTest {
         private fun payload(): String = if (staleFirst && reads == 0) {
             "${"0".repeat(32)}\nISO14443A\nFFFFFFFF\n"
         } else {
-            "$token\n$reply"
+            "$token\n$reply".replace("{id}", token)
         }
     }
 }

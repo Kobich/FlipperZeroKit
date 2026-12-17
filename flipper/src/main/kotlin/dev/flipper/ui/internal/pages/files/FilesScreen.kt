@@ -301,7 +301,7 @@ internal fun FileRow(file: StorageEntry, enabled: Boolean, deleteEnabled: Boolea
                 Icon(if (file.isDirectory) Icons.Outlined.ChevronRight else Icons.Outlined.FileDownload, contentDescription = null,
                     modifier = Modifier.size(18.dp), tint = secondaryColor)
             }
-            if (!file.isDirectory) {
+            if (!file.isDirectory && file.canDelete) {
                 IconButton(onClick = onDelete, enabled = deleteEnabled, modifier = Modifier.padding(end = 4.dp)) {
                     Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.flipper_files_delete_item, file.name))
                 }

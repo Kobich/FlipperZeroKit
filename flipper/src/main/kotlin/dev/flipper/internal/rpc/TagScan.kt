@@ -11,7 +11,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val RPC_TIMEOUT_MS = 5_000L
-private const val SCAN_TIMEOUT_MS = 20_000L
+private const val SCAN_TIMEOUT_MS = 30_000L
+private const val READ_FAILURE = "READ_FAILED\n"
 private const val TIMEOUT_PAYLOAD = "TIMEOUT\n"
 private const val FILE_NOT_FOUND = FlipperProto.CommandStatus.ERROR_STORAGE_NOT_EXIST_VALUE
 
@@ -22,12 +23,12 @@ internal enum class TagScanner(
     val maxReportBytes: Int,
     val timeoutPath: String = reportPath,
 ) {
-    NFC("/ext/apps/NFC/nfc_uid_scan.fap", "/ext/apps_data/nfc_uid_scan.txt", "nfc-scans", 80),
+    NFC("/ext/apps/NFC/nfc_uid_scan.fap", "/ext/apps_data/nfc_uid_scan.txt", "nfc-scans", 512),
     RFID(
         "/ext/apps/RFID/rfid_scan.fap",
         "/ext/apps_data/rfid_scan.txt",
         "rfid-scans",
-        256,
+        512,
         "/ext/apps_data/rfid_scan.status",
     ),
 }
@@ -35,6 +36,8 @@ internal enum class TagScanner(
 private val requestIdPattern = Regex("[0-9a-f]{32}")
 private val hexPattern = Regex("(?:[0-9A-F]{2})+")
 private val rfidPayloadPattern = Regex("Key type: [ -~]+\nData: (?:[0-9A-F]{2})+\n")
+
+internal class CardSaveException : java.io.IOException("Tag read, but saving on Flipper failed")
 
 private class ScanReport(val path: String, val bytes: ByteArray) {
     private val text = bytes.toString(Charsets.US_ASCII)
@@ -45,7 +48,30 @@ private class ScanReport(val path: String, val bytes: ByteArray) {
         if (!requestIdPattern.matches(request)) malformedReport()
         if (path == scanner.timeoutPath && payload == TIMEOUT_PAYLOAD) return null
         if (path != scanner.reportPath) malformedReport()
-        return parseTag(payload)
+        if (scanner == TagScanner.NFC && payload == READ_FAILURE) return null
+        // v1 reports contain exactly two identity lines. v2 appends native file metadata.
+        val lines = payload.lines()
+        if (lines.size <= 3) return parseTag(payload)
+        if (lines.last().isNotEmpty()) malformedReport()
+        val metadata = lines.drop(2).dropLast(1)
+        val nativePath = when (scanner) {
+            TagScanner.NFC -> "/ext/nfc/Scan_$request.nfc"
+            TagScanner.RFID -> "/ext/lfrfid/Scan_$request.rfid"
+        }
+        if (metadata.size < 3 || metadata.last() !in setOf("Saved: FAILED", "Saved: $nativePath") ||
+            metadata[metadata.lastIndex - 1] !in setOf("Read: FULL", "Read: PARTIAL", "Read: AVAILABLE", "Read: IDENTITY")) {
+            malformedReport()
+        }
+        if (!Regex("Time: [0-9]{1,10}").matches(metadata[metadata.lastIndex - 2])) malformedReport()
+        val details = metadata.dropLast(3)
+        if (scanner == TagScanner.NFC) {
+            val typeA = lines.first() == "ISO14443A"
+            if (details.size != (if (typeA) 3 else 1) ||
+                !Regex("Protocol: [ -~]+").matches(details.first())) malformedReport()
+            if (typeA && (!Regex("ATQA: [0-9A-F]{4}").matches(details[1]) ||
+                    !Regex("SAK: [0-9A-F]{2}").matches(details[2]))) malformedReport()
+        } else if (details.isNotEmpty()) malformedReport()
+        return parseTag(lines[0] + "\n" + lines[1] + "\n")
     }
 }
 
@@ -112,6 +138,8 @@ private suspend fun <T : Any> RpcClient.scanTag(
             // A valid scan remains usable even if the temporary result cannot be removed.
         }
     }
+    if (report.payload == READ_FAILURE) throw FlipperRpcException(Reason.REMOTE_ERROR, "NFC read failed")
+    if (report.payload.endsWith("Saved: FAILED\n")) throw CardSaveException()
     return tag
 }
 
@@ -168,7 +196,7 @@ private fun parseNfcTagId(payload: String): NfcTagId {
     val byteCount = when (technology) {
         NfcTagId.Technology.ISO14443A -> setOf(4, 7, 10)
         NfcTagId.Technology.ISO14443B -> setOf(4)
-        NfcTagId.Technology.ISO15693 -> setOf(8)
+        NfcTagId.Technology.ISO15693, NfcTagId.Technology.FELICA, NfcTagId.Technology.ST25TB -> setOf(8)
     }
     if (uid.length / 2 !in byteCount || !hexPattern.matches(uid)) {
         malformedReport()

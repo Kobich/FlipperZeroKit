@@ -1,6 +1,6 @@
 package dev.flipper.api.model
 
-data class StorageEntry(val name: String, val isDirectory: Boolean, val sizeBytes: Long)
+data class StorageEntry(val name: String, val isDirectory: Boolean, val sizeBytes: Long, val canDelete: Boolean = false)
 
 data class TransferProgress(val bytesTransferred: Long, val totalBytes: Long?)
 

@@ -88,6 +88,8 @@ internal class TagScanViewModel(private val flipper: Flipper) : ViewModel() {
                 if (saved) TagScanState.Saved else TagScanState.NoTag(mode)
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (_: dev.flipper.internal.rpc.CardSaveException) {
+                TagScanState.Failure(R.string.flipper_scan_sd_failed)
             } catch (_: ScanReportStorageException) {
                 TagScanState.Failure(mode.saveFailed)
             } catch (failure: Exception) {

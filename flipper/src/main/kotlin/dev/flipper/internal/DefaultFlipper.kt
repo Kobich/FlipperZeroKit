@@ -106,6 +106,7 @@ internal class DefaultFlipper(
     private var connectionChoice = 0L
     private val _recovering = MutableStateFlow(false)
     override val isRecovering = _recovering.asStateFlow()
+    private val uploads = dev.flipper.internal.io.UploadedFiles(context.noBackupFilesDir)
     private val cleanupStore = PendingCleanupStore(context)
     private val _cleanup = MutableStateFlow(cleanupStore.load())
     override val pendingFileCleanup = _cleanup.asStateFlow()
@@ -665,6 +666,12 @@ internal class DefaultFlipper(
             (path == "/" || !path.endsWith('/'))) { "Use an absolute ASCII path without ./ or ../ segments" }
     }
 
+    private suspend fun uploadDeviceUid(gatt: BluetoothGatt): String? = try {
+        rpcClient.getDeviceInfo(5_000L) { sendRpcMessage(it, gatt) }.hardwareUid
+    } catch (error: FlipperRpcException) {
+        null
+    }
+
     override suspend fun listFiles(path: String, timeoutMillis: Long, expectedDeviceAddress: String?): List<StorageEntry> =
         withContext(Dispatchers.Main.immediate) {
             checkPath(path)
@@ -673,7 +680,13 @@ internal class DefaultFlipper(
                 val address = (connection.value as? BleConnectionState.Connected)?.device?.address
                 if (expectedDeviceAddress != null && !expectedDeviceAddress.equals(address, ignoreCase = true))
                     throw IOException("The connected Flipper changed. Refresh the file list.")
-                rpcClient.listFiles(path, timeoutMillis) { sendRpcMessage(it, gatt) }
+                val entries = rpcClient.listFiles(path, timeoutMillis) { sendRpcMessage(it, gatt) }
+                val uid = uploadDeviceUid(gatt) ?: return@withLock entries
+                val records = uploads.forDevice(uid)
+                entries.map { entry ->
+                    val fullPath = path.trimEnd('/') + "/" + entry.name
+                    entry.copy(canDelete = !entry.isDirectory && records[fullPath]?.size == entry.sizeBytes)
+                }
             }
         }
 
@@ -685,7 +698,12 @@ internal class DefaultFlipper(
             if (expectedDeviceAddress != null && !expectedDeviceAddress.equals(address, ignoreCase = true)) {
                 throw IOException("The connected Flipper changed. Refresh the file list.")
             }
-            rpcClient.deleteRegularFile(path, expectedSizeBytes) { sendRpcMessage(it, gatt) }
+            val uid = uploadDeviceUid(gatt) ?: throw IOException("Cannot verify Flipper identity.")
+            rpcClient.deleteUploadedFile(
+                path, expectedSizeBytes, uid, uploads.forDevice(uid)[path],
+                revoke = uploads::forget,
+                send = { sendRpcMessage(it, gatt) },
+            )
         }
     }
 
@@ -819,12 +837,23 @@ internal class DefaultFlipper(
                 throw IOException("The connected Flipper changed. Select the file again.")
             val choice = connectionChoice
             val send: suspend (FlipperProto.Main) -> BleFailure? = { sendRpcMessage(it, gatt) }
-            dev.flipper.internal.rpc.RemoteUpload(rpcClient, send,
+            val uid = uploadDeviceUid(gatt)
+            val result = dev.flipper.internal.rpc.RemoteUpload(rpcClient, send,
                 blockSend = { request -> withContext(NonCancellable) { withTimeout(45_000) { send(request) } } },
                 remember = ::rememberCleanup, forget = ::forgetCleanup,
                 recover = { recoverAfterTransfer(gatt, device, choice,
                     reset = currentGatt !== gatt || rpcStatus.value != RpcStatus.ACTIVE) },
             ).execute(device.address, path, source, sizeBytes, timeoutMillis, onProgress)
+            if (uid != null) {
+                try {
+                    uploads.record(uid, result)
+                } catch (error: IOException) {
+                    Log.w(TAG, "Upload verified, could not record ownership", error)
+                } catch (error: org.json.JSONException) {
+                    Log.w(TAG, "Upload verified, invalid ownership journal", error)
+                }
+            }
+            result
         }
     }
 

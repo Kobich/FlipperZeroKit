@@ -75,7 +75,7 @@ interface Flipper {
 
     /**
      * Permanently deletes one file by absolute ASCII path and waits for the Flipper's reply.
-     * The remote file type and optional expected size are checked before deletion.
+     * Only verified uploads from this installation may be deleted. Device UID, path, size and MD5 must match.
      * Pass the address used to list the file to prevent deletion after a device switch.
      */
     suspend fun deleteFile(path: String, expectedDeviceAddress: String? = null, expectedSizeBytes: Long? = null): Unit =
