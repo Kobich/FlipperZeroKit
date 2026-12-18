@@ -1,16 +1,34 @@
 # FlipperZeroKit
 
-Наш отдельный Android-проект для BLE-сопряжения и общения с Flipper Zero.
-Основан на наработках коллеги; исходный репозиторий не используется для разработки.
+Рабочая ветка — **`codex/bootstrap`**. Клиент Flipper, модуль условий и экран проверки хранятся здесь. Для сборки достаточно одного клона без Git-подмодулей.
+
+## Быстрый запуск на Android 16
+
+Откройте корень проекта в Android Studio и выберите **condition-sample**. Нужны JDK 17+ и Android SDK Platform 36. Приложение Flipper Conditions использует обычную debug-подпись и отдельный application ID.
+
+```bash
+git clone -b codex/bootstrap https://github.com/Kobich/FlipperZeroKit.git
+cd FlipperZeroKit
+./gradlew :condition-sample:assembleDebug
+```
+
+В Windows используйте `gradlew.bat :condition-sample:assembleDebug`. APK появится в `condition-sample/build/outputs/apk/debug/`.
+
+1. Если потребуется поиск новых BLE-устройств, откройте **Conditions → Request permissions**, разрешите доступ к ближайшим устройствам и точной геопозиции. Включите геолокацию. Для подключения к уже известному Flipper достаточно разрешения на подключение.
+2. На вкладке **Flipper** подключитесь к устройству и вернитесь в **Conditions**. Вкладки используют общий BLE-клиент и кеш.
+3. Когда RPC активен, в **Saved NFC** и **Saved RFID** доступны `getData`, `isMeetsCondition` и **Refresh from Flipper**. Примеры ввода — `UID|01 02 03 04` и `EM4100|00 11 22 33 44`. Несколько вариантов разделяются запятыми.
 
 **Фундамент проекта:** [основная задача](docs/TASK.md) и [поэтапный план](docs/ROADMAP.md). Цель — приложение-передатчик с подключением/восстановлением связи, сведениями и зарядом, просмотром файлов, скачиванием и отправкой с прогрессом.
 
 ## Модули
 
+- [`:features:condition-data-fetcher`](features/condition-data-fetcher/README.md) — семь источников данных и проверка условий через `FeatureMediator`.
+- [`:condition-sample`](condition-sample/src/main/kotlin/dev/flipper/conditions) — совместное приложение для Android 16+. Здесь находится адаптер `FlipperSavedTags`, который связывает две библиотеки.
+
 - `:flipper` — единая Android Library фичи: BLE/GATT/RPC, файловый обмен и Compose UI в пакете ui. Публичные входы: dev.flipper.api.Flipper и dev.flipper.ui.FlipperScreen. Без Hilt, Activity и глобальной навигации.
 - `:sample` — демонстрационный хост с одним пунктом Flipper на нижнем баре. Здесь Hilt, тема и владелец клиента; он встраивает FlipperScreen как destination. Стандартное сохранение устройства/reconnect находится внутри фичи.
 
-Актуальная основа — ветка protobuf-framing (5d4be58), где найдены framing и ping. ble-transport уже влита в main.
+Исходная реализация framing и ping вошла в историю проекта в коммите `5d4be58`.
 В библиотеке доступны getDeviceInfo, getPowerInfo, ping, listFiles, downloadFile, uploadFile и raw RPC. Внутренний RpcClient маршрутизирует ответы по command_id; файловые серии передаются потоком. В версии 1.4 добавлены автонумерация имён, очистка частичных файлов, ограниченный reconnect, foreground-передача и общий экран с блоками. [Таблица принятых решений](docs/TASK.md#7-решения-пользователя-и-выбранная-реализация--24112026). Физическая приёмка новых правил ещё предстоит.
 Пользователь сообщил о первом успешном прогоне на Android 16 и отдельно подтвердил скачивание. 26.11 пользователь подтвердил, что отправка на реальный Flipper работает; autoreconnect и негативные сценарии требуют отдельного прогона. Статус и ближайшая работа — [ROADMAP.md](docs/ROADMAP.md), доказательства — [VALIDATION.md](docs/VALIDATION.md).
 
@@ -74,7 +92,18 @@ client.close()      // Окончательное освобождение; по
 
 ## Сборка
 
-Стек сохранён из исходной базы: AGP 8.13.0, Gradle 8.13, Kotlin 2.2.20, compileSdk/targetSdk 37, minSdk 23. Нужен JDK 17+; проверка выполняется на JDK 21.
+Проект использует AGP 8.13.0, Gradle 8.13 и Kotlin 2.2.20. По умолчанию используется SDK 36. Для `:flipper` и исходного `:sample` сохранён minSdk 23. Флаг `-PflipperSdk37=true` выбирает прежний вариант GATT и SDK 37 для этих двух модулей.
+
+Запуск тестов из корня проекта
+
+```bash
+./gradlew :features:condition-data-fetcher:testDebugUnitTest :condition-sample:testDebugUnitTest :flipper:testDebugUnitTest
+```
+
+### Исходный прототип
+
+Задача `:sample:assembleDebug` требует прежний ключ прототипа. Для разработки условий используйте `:condition-sample:assembleDebug`.
+
 В Android Studio откройте корень проекта, выберите Gradle JDK и укажите установленный Android SDK. Для упаковки native-зависимостей sample закреплён NDK 28.2.13676358 (r28c); он должен быть установлен через SDK Manager.
 
 ```text

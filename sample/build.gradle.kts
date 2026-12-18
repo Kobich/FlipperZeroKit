@@ -29,17 +29,19 @@ val verifyPrototypeSigning = tasks.register("verifyPrototypeSigning") {
 }
 tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyPrototypeSigning) }
 
+val useSdk37 = providers.gradleProperty("flipperSdk37").orNull == "true"
+
 android {
     namespace = "dev.flipper.zerokit.sample"
     ndkVersion = libs.versions.ndk.get()
     compileSdk {
-        version = release(37)
+        version = release(if (useSdk37) 37 else 36)
     }
 
     defaultConfig {
         applicationId = "dev.flipper.zerokit.sample"
         minSdk = 23
-        targetSdk = 37
+        targetSdk = if (useSdk37) 37 else 36
         versionCode = 18
         versionName = "1.17-prototype"
 

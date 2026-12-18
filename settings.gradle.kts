@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "FlipperZeroKit"
 include(":flipper", ":sample")
+
+include(":features:condition-data-fetcher", ":condition-sample")

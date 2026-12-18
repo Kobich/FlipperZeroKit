@@ -7,9 +7,12 @@ plugins {
     alias(libs.plugins.protobuf)
 }
 
+val useSdk37 = providers.gradleProperty("flipperSdk37").orNull == "true"
+
 android {
     namespace = "dev.flipper"
-    compileSdk { version = release(37) }
+    compileSdk { version = release(if (useSdk37) 37 else 36) }
+    sourceSets["main"].java.srcDir(if (useSdk37) "src/sdk37/kotlin" else "src/sdk36/kotlin")
     defaultConfig {
         minSdk = 23
         consumerProguardFiles("consumer-rules.pro")
