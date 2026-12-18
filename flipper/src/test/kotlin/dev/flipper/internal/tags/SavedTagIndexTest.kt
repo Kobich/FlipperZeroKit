@@ -34,12 +34,35 @@ class SavedTagIndexTest {
                         md5 = value.repeat(16).takeIf { checksums })
                 }
             },
-            download = { path, size ->
+            download = { path, entry ->
                 downloads.add(path)
                 val value = files.getValue(path)
                 require(value != "invalid")
-                IndexedTag(SavedTag(path, "Test", value), size, value.repeat(16))
+                if (value == "foreign") null else IndexedTag(SavedTag(path, "Test", value), entry.sizeBytes, value.repeat(16))
             })
+
+    @Test fun skipsFirmwareFoldersAndKeepsWarmCacheForForeignFiles() = runBlocking {
+        for (dir in listOf("assets", ".CACHE", "user")) {
+            files["/ext/nfc/$dir"] = "dir"
+            files["/ext/nfc/$dir/b.nfc"] = "02"
+        }
+        files["/ext/nfc/other.nfc"] = "foreign"
+        val first = read()
+        assertTrue(first.complete)
+        assertEquals(2, first.tags.size)
+        now += 60_000
+        assertEquals(first, read())
+        assertEquals(2, lists)
+        assertEquals(listOf("/ext/nfc/a.nfc", "/ext/nfc/other.nfc", "/ext/nfc/user/b.nfc"), downloads)
+    }
+
+    @Test fun onlyMalformedNativeFilesAreErrors() {
+        assertNull(parseSavedTag(NFC, "a", "UID: x\nUID: y"))
+        assertNull(parseSavedTag(RFID, "b", "Filetype: Dictionary\nData: x\nData: y"))
+        assertThrows(IllegalArgumentException::class.java) {
+            parseSavedTag(NFC, "c", "Filetype: Flipper NFC device\nDevice type: UID")
+        }
+    }
 
     @Test fun oneProbeForTwoWarmSourcesAndNoDownloads() = runBlocking {
         repeat(19) { files["/ext/nfc/$it.nfc"] = "04" }

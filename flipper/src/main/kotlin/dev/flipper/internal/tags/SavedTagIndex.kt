@@ -34,7 +34,7 @@ internal class SavedTagIndex(private val now: () -> Long) {
         requestedAt: Long,
         timestamp: suspend () -> Long?,
         list: suspend (String) -> List<StorageEntry>,
-        download: suspend (String, Long) -> IndexedTag,
+        download: suspend (String, StorageEntry) -> IndexedTag?,
     ): SavedTags {
         val old = snapshots[kind]
         val (root, suffix) = when (kind) {
@@ -95,16 +95,17 @@ internal class SavedTagIndex(private val now: () -> Long) {
                         name.all { it.code in 32..126 && it != '/' && it != '\\' })
                     val path = "$directory/$name"
                     if (entry.isDirectory) {
-                        pending.add(path)
+                        if (!name.equals("assets", true) && !name.equals(".cache", true)) pending.add(path)
                     } else {
                         require(entry.sizeBytes in 1..MAX_BYTES)
                         val cached = old?.files?.get(path)
-                        files[path] = if (cached != null && cached.size == entry.sizeBytes &&
+                        val indexed = if (cached != null && cached.size == entry.sizeBytes &&
                             cached.md5 == entry.md5 && MD5.matches(cached.md5)) {
                             cached
                         } else {
-                            download(path, entry.sizeBytes)
+                            download(path, entry)
                         }
+                        if (indexed != null) files[path] = indexed
                     }
                 }
             }
@@ -131,11 +132,14 @@ internal class SavedTagIndex(private val now: () -> Long) {
 
 internal data class IndexedTag(val tag: SavedTag, val size: Long, val md5: String)
 
-internal fun parseSavedTag(kind: SavedTagKind, path: String, text: String): SavedTag {
+internal fun parseSavedTag(kind: SavedTagKind, path: String, text: String): SavedTag? {
     val (format, type, value) = when (kind) {
         SavedTagKind.NFC -> Triple("Flipper NFC device", "Device type", "UID")
         SavedTagKind.RFID -> Triple("Flipper RFID key", "Key type", "Data")
     }
+    // Dictionaries can contain repeated keys that are meaningful only in tag files.
+    val header = text.lineSequence().firstOrNull { it.substringBefore(':').trim() == "Filetype" }
+    if (header?.substringAfter(':', "")?.trim() != format) return null
     val fields = mutableMapOf<String, String>()
     for (line in text.lineSequence()) {
         val key = line.substringBefore(':').trim()
@@ -143,7 +147,6 @@ internal fun parseSavedTag(kind: SavedTagKind, path: String, text: String): Save
             require(fields.put(key, line.substringAfter(':', "").trim()) == null)
         }
     }
-    require(fields["Filetype"] == format)
     val tagType = requireNotNull(fields[type])
     val hex = requireNotNull(fields[value])
     val bytes = hex.filterNot { it.isWhitespace() || it == ':' || it == '-' }

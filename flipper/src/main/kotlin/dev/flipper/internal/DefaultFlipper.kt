@@ -62,10 +62,8 @@ import android.os.SystemClock
 import dev.flipper.api.model.DeviceScanResult
 import dev.flipper.api.model.SavedTagKind
 import dev.flipper.api.model.SavedTags
-import dev.flipper.internal.tags.IndexedTag
+import dev.flipper.internal.rpc.readSavedTag
 import dev.flipper.internal.tags.SavedTagIndex
-import dev.flipper.internal.tags.parseSavedTag
-import java.io.ByteArrayOutputStream
 import dev.flipper.api.model.StorageEntry
 import dev.flipper.api.model.StorageInfo
 import dev.flipper.api.model.TransferProgress
@@ -870,14 +868,15 @@ internal class DefaultFlipper(
                 kind, forceRefresh, requestedAt,
                 timestamp = { rpcClient.storageTimestamp(send) },
                 list = { path -> rpcClient.listFiles(path, 30_000L, includeMd5 = true, send = send) },
-                download = { path, size ->
-                    val buffer = ByteArrayOutputStream(size.toInt())
-                    val transfer = downloadLocked(gatt, path, buffer, 0L, null) { progress ->
-                        if (progress.totalBytes != size) throw IOException("Tag changed size during read")
-                    }
-                    withContext(Dispatchers.Default) {
-                        val tag = parseSavedTag(kind, path, buffer.toString("UTF-8"))
-                        IndexedTag(tag, transfer.bytesTransferred, transfer.md5)
+                download = { path, entry ->
+                    val device = (connection.value as BleConnectionState.Connected).device
+                    val choice = connectionChoice
+                    var drained = false
+                    try {
+                        rpcClient.readSavedTag(kind, path, entry, send) { drained = true }
+                    } catch (error: Exception) {
+                        if (!drained) recoverAfterTransfer(gatt, device, choice, reset = true, direct = true)
+                        throw error
                     }
                 },
             )
