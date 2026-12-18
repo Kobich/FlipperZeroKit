@@ -32,7 +32,7 @@ cd FlipperZeroKit
 В библиотеке доступны getDeviceInfo, getPowerInfo, ping, listFiles, downloadFile, uploadFile и raw RPC. Внутренний RpcClient маршрутизирует ответы по command_id; файловые серии передаются потоком. В версии 1.4 добавлены автонумерация имён, очистка частичных файлов, ограниченный reconnect, foreground-передача и общий экран с блоками. [Таблица принятых решений](docs/TASK.md#7-решения-пользователя-и-выбранная-реализация--24112026). Физическая приёмка новых правил ещё предстоит.
 Пользователь сообщил о первом успешном прогоне на Android 16 и отдельно подтвердил скачивание. 26.11 пользователь подтвердил, что отправка на реальный Flipper работает; autoreconnect и негативные сценарии требуют отдельного прогона. Статус и ближайшая работа — [ROADMAP.md](docs/ROADMAP.md), доказательства — [VALIDATION.md](docs/VALIDATION.md).
 
-**Версии**. Для сканеров 2.0 соберите Android из этой ветки с исходным [ключом прототипа](signing/README.md). [Готовый APK 1.16](artifacts/FlipperZeroKit-debug.apk?raw=true) относится к предыдущей версии. Для него доступны [прежние сканеры](https://github.com/Kobich/FlipperZeroKit/tree/51c5a148bf1ff8b205866a0bb033520a0b3873db/artifacts). Обновите Android перед заменой FAP. Для проверки файловой передачи подходит [пошаговый сценарий приёмки 1.15](docs/ACCEPTANCE_1_15.md). Контрольные файлы — test-data/manual, архив — artifacts/flipper-test-files.zip.
+**Версии**. Для сканеров 3.0 соберите Android из этой ветки с исходным [ключом прототипа](signing/README.md). [Готовый APK 1.16](artifacts/FlipperZeroKit-debug.apk?raw=true) относится к предыдущей версии. Для него доступны [прежние сканеры](https://github.com/Kobich/FlipperZeroKit/tree/51c5a148bf1ff8b205866a0bb033520a0b3873db/artifacts). Обновите Android перед заменой FAP. Для проверки файловой передачи подходит [пошаговый сценарий приёмки 1.15](docs/ACCEPTANCE_1_15.md). Контрольные файлы — test-data/manual, архив — artifacts/flipper-test-files.zip.
 
 API и встраивание UI: [flipper/README.md](flipper/README.md). Приложение-хост подключает одну библиотеку :flipper и владеет клиентом/внешним нижним баром.
 
@@ -45,16 +45,18 @@ API и встраивание UI: [flipper/README.md](flipper/README.md). При
 1. Скачайте `nfc_uid_scan.fap` для своей официальной прошивки, [1.4.3](artifacts/firmware-1.4.3/nfc_uid_scan.fap?raw=true) или [1.5.1](artifacts/nfc_uid_scan.fap?raw=true), и скопируйте его на microSD в `apps/NFC/nfc_uid_scan.fap`.
 2. Подключите Flipper по Bluetooth, оставьте его на рабочем столе и нажмите **Scan NFC** на главном экране Flipper в Android. Поднесите метку к Flipper и держите её до результата.
 
-Откройте **NFC → Saved** на Flipper. Каждое чтение создаёт отдельную запись `/ext/nfc/Scan_<id>.nfc`. Полнота зависит от типа карты. Для MIFARE Classic сохраняются публичные параметры идентификации. FAP отправляет в отчёте технологию, протокол, UID, доступные ATQA/SAK, время, полноту и результат сохранения. Android скачивает файл и сохраняет его как `filesDir/nfc-scans/<id>.txt` во внутреннем хранилище приложения. Статус **Saved in app storage** появляется после записи файла. [NFC UID Scan](firmware/nfc_uid_scan/README.md)
+Откройте **NFC → Saved**. Штатный SDK сохраняет файл в `/ext/nfc/Scan_<id>.nfc`. При частичном чтении или чтении только идентификатора файл получает имя `Partial_<id>.nfc`. Для MIFARE Classic сохраняются только публичные параметры. Доступность и полнота эмуляции зависят от протокола, данных и прошивки. [NFC UID Scan](firmware/nfc_uid_scan/README.md)
 
 ## Сканирование RFID 125 кГц с телефона
 
 1. Скачайте `rfid_scan.fap` для своей официальной прошивки, [1.4.3](artifacts/firmware-1.4.3/rfid_scan.fap?raw=true) или [1.5.1](artifacts/rfid_scan.fap?raw=true), и скопируйте его на microSD в `apps/RFID/rfid_scan.fap`.
 2. Подключите Flipper по Bluetooth, оставьте его на рабочем столе и нажмите **Scan RFID** рядом с **Scan NFC**. Поднесите метку к Flipper и держите её до результата.
 
-Откройте **125 kHz RFID → Saved** на Flipper. Сканер создаёт файл `/ext/lfrfid/Scan_<id>.rfid`. Android сохраняет отчёт с **Key type**, **Data**, временем и результатом записи в `filesDir/rfid-scans/<id>.txt`. После записи появляется статус **Saved in app storage**. Если импорт прервётся, следующее сканирование сначала сохранит оставшийся отчёт. [RFID Scan](firmware/rfid_scan/README.md)
+Откройте **125 kHz RFID → Saved**. Штатный SDK сохраняет файл в `/ext/lfrfid/Scan_<id>.rfid`. [RFID Scan](firmware/rfid_scan/README.md)
 
-В обоих режимах восстановленный отчёт хранится под исходным ID. Сообщение **Previous scan recovered to app storage** остаётся рядом со статусом новой попытки, даже если новая метка не считалась.
+Для обеих кнопок нужны обновлённый Android и FAP версии 3.0. На Flipper включается подсветка, видны режим, ожидание и результат. Вызов `scanOnFlipper(kind)` проверяет через Stat наличие непустого файла текущего запуска. Отчёт не создаётся, содержимое метки на телефон не передаётся. Проверка сохранения не подтверждает полную эмуляцию. При обрыве связи проверьте Saved на самом Flipper перед повтором.
+
+Программные вызовы `scanNfcUid()` и `scanRfid()` сохраняют прежнее поведение с импортом отчёта. Получение списка через `savedTags()` остаётся отдельной операцией.
 
 ## Подключение и lifecycle
 

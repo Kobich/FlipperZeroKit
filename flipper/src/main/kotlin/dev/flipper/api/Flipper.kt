@@ -1,6 +1,7 @@
 package dev.flipper.api
 
 import android.content.Context
+import dev.flipper.api.model.DeviceScanResult
 import dev.flipper.api.model.SavedTagKind
 import dev.flipper.api.model.SavedTags
 import dev.flipper.api.model.PendingFileCleanup
@@ -51,6 +52,10 @@ interface Flipper {
     suspend fun getDeviceInfo(timeoutMillis: Long = 10_000L): DeviceInfo
 
     suspend fun getPowerInfo(timeoutMillis: Long = 10_000L): PowerInfo
+
+    /** Scanner FAP v3+. Saves on Flipper only. Never transfers tag contents or reports. */
+    suspend fun scanOnFlipper(kind: SavedTagKind): DeviceScanResult =
+        throw UnsupportedOperationException("This Flipper client does not support local scans")
 
     /** Reads one tag on the connected Flipper and saves its report in private app storage.
      * Null means the scanner found no tag.

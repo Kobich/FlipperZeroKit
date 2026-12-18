@@ -45,7 +45,7 @@ static void append_tag(FuriString* report, ProtocolDict* dict, ProtocolId protoc
     protocol_dict_get_data(dict, protocol, data, size);
     furi_string_cat_printf(report, "Key type: %s\nData: ", protocol_dict_get_name(dict, protocol));
     for(size_t i = 0; i < size; ++i) {
-        furi_string_cat_printf(report, "%02X", (unsigned)data[i]);
+        if(report) furi_string_cat_printf(report, "%02X", (unsigned)data[i]);
     }
     furi_string_push_back(report, '\n');
     free(data);
@@ -68,14 +68,15 @@ static bool write_new_file(Storage* storage, const char* path, const FuriString*
 }
 
 int32_t rfid_scan_app(void* args) {
-    const char* request = args;
-    if(!request || strlen(request) != 32 || strspn(request, "0123456789abcdef") != 32) return -1;
+    bool local = false;
+    const char* request = scan_request(args, &local);
+    if(!request) return -1;
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FileInfo info;
-    if(!storage_simply_mkdir(storage, EXT_PATH("apps_data")) ||
+    if(!local && (!storage_simply_mkdir(storage, EXT_PATH("apps_data")) ||
        storage_common_stat(storage, REPORT_PATH, &info) != FSE_NOT_EXIST ||
-       !storage_simply_remove(storage, STATUS_PATH)) {
+       !storage_simply_remove(storage, STATUS_PATH))) {
         furi_record_close(RECORD_STORAGE);
         return -1;
     }
@@ -85,12 +86,12 @@ int32_t rfid_scan_app(void* args) {
     scan_display_open(&display, "RFID 125 kHz");
     const ProtocolId protocol = scan_tag(dict);
     const char* status = "No tag found";
-    FuriString* report = furi_string_alloc_printf("%s\n", request);
+    FuriString* report = local ? NULL : furi_string_alloc_printf("%s\n", request);
     const char* path = STATUS_PATH;
     if(protocol == PROTOCOL_NO) {
-        furi_string_cat_str(report, "TIMEOUT\n");
+        if(report) furi_string_cat_str(report, "TIMEOUT\n");
     } else {
-        append_tag(report, dict, protocol);
+        if(report) append_tag(report, dict, protocol);
         FuriString* destination = furi_string_alloc_printf(EXT_PATH("lfrfid/Scan_%s.rfid"), request);
         const char* filename = furi_string_get_cstr(destination);
         FuriString* temp = furi_string_alloc_printf("%s.tmp", filename);
@@ -98,16 +99,16 @@ int32_t rfid_scan_app(void* args) {
         bool saved = storage_simply_mkdir(storage, EXT_PATH("lfrfid")) &&
                      storage_common_stat(storage, staging, &info) == FSE_NOT_EXIST &&
                      publish_scan(storage, staging, filename, lfrfid_dict_file_save(dict, protocol, staging));
-        furi_string_cat_printf(report, "Time: %lu\n", (unsigned long)furi_hal_rtc_get_timestamp());
-        furi_string_cat_printf(report, "Read: FULL\nSaved: %s\n", saved ? filename : "FAILED");
+        if(report) furi_string_cat_printf(report, "Time: %lu\n", (unsigned long)furi_hal_rtc_get_timestamp());
+        if(report) furi_string_cat_printf(report, "Read: FULL\nSaved: %s\n", saved ? filename : "FAILED");
         status = saved ? "Saved in RFID" : "SD save failed";
         furi_string_free(temp);
         furi_string_free(destination);
         path = REPORT_PATH;
     }
-    const bool ok = write_new_file(storage, path, report);
+    const bool ok = local || write_new_file(storage, path, report);
     scan_display_close(&display, ok ? status : "Report failed");
-    furi_string_free(report);
+    if(report) furi_string_free(report);
     protocol_dict_free(dict);
     furi_record_close(RECORD_STORAGE);
     return ok ? 0 : -1;

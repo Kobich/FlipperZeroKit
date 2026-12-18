@@ -3,6 +3,8 @@ package dev.flipper.internal.rpc
 import com.flipperdevices.protobuf.FlipperProto
 import dev.flipper.api.model.BleFailure
 import dev.flipper.api.model.FlipperRpcException
+import dev.flipper.api.model.DeviceScanResult
+import dev.flipper.api.model.SavedTagKind
 import dev.flipper.api.model.FlipperRpcException.Reason
 import dev.flipper.api.model.NfcTagId
 import java.io.ByteArrayOutputStream
@@ -87,13 +89,10 @@ internal suspend fun RpcClient.scanRfid(
     send: suspend (FlipperProto.Main) -> BleFailure?,
 ): Boolean = scanTag(TagScanner.RFID, ::validateRfidPayload, saveReport, onReportRecovered, send) != null
 
-private suspend fun <T : Any> RpcClient.scanTag(
+private suspend fun RpcClient.checkScanner(
     scanner: TagScanner,
-    parseTag: (String) -> T,
-    saveReport: suspend (request: String, bytes: ByteArray) -> Unit,
-    onReportRecovered: () -> Unit,
     send: suspend (FlipperProto.Main) -> BleFailure?,
-): T? {
+) {
     val app = stat(scanner.appPath, RPC_TIMEOUT_MS, send)
     if (app.isDirectory || app.sizeBytes == 0L) {
         throw FlipperRpcException(Reason.REMOTE_ERROR, "Invalid ${scanner.name} scanner file",
@@ -103,6 +102,53 @@ private suspend fun <T : Any> RpcClient.scanTag(
         throw FlipperRpcException(Reason.REMOTE_ERROR, "An app is already running on the Flipper",
             statusCode = FlipperProto.CommandStatus.ERROR_APP_SYSTEM_LOCKED_VALUE)
     }
+}
+
+internal suspend fun RpcClient.scanOnFlipper(
+    kind: SavedTagKind,
+    send: suspend (FlipperProto.Main) -> BleFailure?,
+): DeviceScanResult {
+    val scanner = when (kind) {
+        SavedTagKind.NFC -> TagScanner.NFC
+        SavedTagKind.RFID -> TagScanner.RFID
+    }
+    checkScanner(scanner, send)
+    val id = UUID.randomUUID().toString().replace("-", "")
+    startApp(scanner.appPath, "local:$id", RPC_TIMEOUT_MS, send)
+    withTimeoutOrNull(SCAN_TIMEOUT_MS) {
+        do {
+            delay(500L)
+        } while (isAppRunning(RPC_TIMEOUT_MS, send))
+        true
+    } ?: throw FlipperRpcException(Reason.TIMEOUT, "Scanner still running")
+
+    suspend fun published(path: String): Boolean = try {
+        val file = stat(path, RPC_TIMEOUT_MS, send)
+        !file.isDirectory && file.sizeBytes > 0
+    } catch (error: FlipperRpcException) {
+        if (error.statusCode != FILE_NOT_FOUND) throw error
+        false
+    }
+
+    val path = when (kind) {
+        SavedTagKind.NFC -> "/ext/nfc/Scan_$id.nfc"
+        SavedTagKind.RFID -> "/ext/lfrfid/Scan_$id.rfid"
+    }
+    return when {
+        published(path) -> DeviceScanResult.SAVED
+        kind == SavedTagKind.NFC && published("/ext/nfc/Partial_$id.nfc") -> DeviceScanResult.LIMITED
+        else -> DeviceScanResult.NOT_SAVED
+    }
+}
+
+private suspend fun <T : Any> RpcClient.scanTag(
+    scanner: TagScanner,
+    parseTag: (String) -> T,
+    saveReport: suspend (request: String, bytes: ByteArray) -> Unit,
+    onReportRecovered: () -> Unit,
+    send: suspend (FlipperProto.Main) -> BleFailure?,
+): T? {
+    checkScanner(scanner, send)
     val previous = readScanReport(scanner.reportPath, scanner, send)
     if (previous != null) {
         val previousTag = try {

@@ -149,7 +149,9 @@ static void append_identity(ScanContext* scan, FuriString* report) {
 }
 
 static bool save_card(Storage* storage, ScanContext* scan, const char* request, FuriString* report) {
-    FuriString* path = furi_string_alloc_printf(EXT_PATH("nfc/Scan_%s.nfc"), request);
+    bool limited = !report && (strcmp(scan->level, "IDENTITY") == 0 || strcmp(scan->level, "PARTIAL") == 0);
+    FuriString* path = furi_string_alloc_printf(
+        EXT_PATH("nfc/%s_%s.nfc"), limited ? "Partial" : "Scan", request);
     const char* filename = furi_string_get_cstr(path);
     FuriString* temp = furi_string_alloc_printf("%s.tmp", filename);
     const char* staging = furi_string_get_cstr(temp);
@@ -157,8 +159,8 @@ static bool save_card(Storage* storage, ScanContext* scan, const char* request, 
     bool saved = storage_simply_mkdir(storage, EXT_PATH("nfc")) &&
                  storage_common_stat(storage, staging, &info) == FSE_NOT_EXIST &&
                  publish_scan(storage, staging, filename, nfc_device_save(scan->device, staging));
-    furi_string_cat_printf(report, "Time: %lu\n", (unsigned long)furi_hal_rtc_get_timestamp());
-    furi_string_cat_printf(report, "Read: %s\nSaved: %s\n", scan->level, saved ? filename : "FAILED");
+    if(report) furi_string_cat_printf(report, "Time: %lu\n", (unsigned long)furi_hal_rtc_get_timestamp());
+    if(report) furi_string_cat_printf(report, "Read: %s\nSaved: %s\n", scan->level, saved ? filename : "FAILED");
     furi_string_free(temp);
     furi_string_free(path);
     return saved;
@@ -177,20 +179,23 @@ static bool write_report(Storage* storage, FuriString* report) {
 }
 
 int32_t nfc_uid_scan_app(void* args) {
-    const char* request = args;
-    if(!request || strlen(request) != 32 || strspn(request, "0123456789abcdef") != 32) return -1;
+    bool local = false;
+    const char* request = scan_request(args, &local);
+    if(!request) return -1;
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    storage_simply_mkdir(storage, EXT_PATH("apps_data"));
-    storage_simply_remove(storage, RESULT_PATH);
+    if(!local) {
+        storage_simply_mkdir(storage, EXT_PATH("apps_data"));
+        storage_simply_remove(storage, RESULT_PATH);
+    }
     ScanDisplay display;
     scan_display_open(&display, "NFC");
     Nfc* nfc = nfc_alloc();
     ScanContext scan = {.protocol = NfcProtocolInvalid, .device = nfc_device_alloc(),
                         .events = furi_event_flag_alloc(), .level = "AVAILABLE"};
-    FuriString* report = furi_string_alloc_printf("%s\n", request);
+    FuriString* report = local ? NULL : furi_string_alloc_printf("%s\n", request);
     const char* status = "No tag found";
     if(read_tag(&scan, nfc)) {
-        append_identity(&scan, report);
+        if(report) append_identity(&scan, report);
         if(!save_card(storage, &scan, request, report)) {
             status = "SD save failed";
         } else if(strcmp(scan.level, "IDENTITY") == 0) {
@@ -203,10 +208,10 @@ int32_t nfc_uid_scan_app(void* args) {
     } else {
         bool timed_out = scan.protocol == NfcProtocolInvalid;
         if(!timed_out) status = "Read failed";
-        furi_string_cat_str(report, timed_out ? "TIMEOUT\n" : "READ_FAILED\n");
+        if(report) furi_string_cat_str(report, timed_out ? "TIMEOUT\n" : "READ_FAILED\n");
     }
-    bool ok = write_report(storage, report);
-    furi_string_free(report);
+    bool ok = local || write_report(storage, report);
+    if(report) furi_string_free(report);
     furi_event_flag_free(scan.events);
     nfc_device_free(scan.device);
     nfc_free(nfc);

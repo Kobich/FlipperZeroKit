@@ -41,6 +41,7 @@ import java.nio.ByteOrder
 import dev.flipper.internal.rpc.finalizationTimeout
 import dev.flipper.internal.rpc.TagScanner
 import dev.flipper.internal.rpc.scanNfcUid
+import dev.flipper.internal.rpc.scanOnFlipper
 import dev.flipper.internal.rpc.scanRfid
 import dev.flipper.internal.io.saveScanReport
 import dev.flipper.internal.rpc.isOwnedUploadTemp
@@ -58,6 +59,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import dev.flipper.api.model.PowerInfo
 import android.os.SystemClock
+import dev.flipper.api.model.DeviceScanResult
 import dev.flipper.api.model.SavedTagKind
 import dev.flipper.api.model.SavedTags
 import dev.flipper.internal.tags.IndexedTag
@@ -618,6 +620,15 @@ internal class DefaultFlipper(
     override suspend fun getPowerInfo(timeoutMillis: Long): PowerInfo = withContext(Dispatchers.Main.immediate) {
         val gatt = requireRpcGatt()
         rpcClient.getPowerInfo(timeoutMillis) { sendRpcMessage(it, gatt) }
+    }
+
+    override suspend fun scanOnFlipper(kind: SavedTagKind): DeviceScanResult = withStorageSession { gatt ->
+        try {
+            rpcClient.scanOnFlipper(kind) { sendRpcMessage(it, gatt) }
+        } finally {
+            // The FAP can finish saving even if the BLE link drops.
+            tagIndex.invalidate()
+        }
     }
 
     override suspend fun scanNfcUid(): NfcTagId? = scanNfcUid {}

@@ -345,3 +345,11 @@ Sample: versionName 1.1-prototype, versionCode 2. После исправлен�
 Ветка включает историю codex/saved-tags-upload-guard до 116c7f9. Исходники и тесты features/condition-data-fetcher перенесены из Kobich/MonitoringDevices 32a0991 без изменений. Адаптер и интерфейс проверки находятся в condition-sample. Все проектные зависимости локальные.
 
 На JDK 21, Gradle 8.13 и SDK 36 собран condition-sample-debug.apk. Прошли 82 теста библиотеки Flipper, 27 тестов условий и 2 теста адаптера. Проверка манифеста подтвердила minSdk и targetSdk 36 у объединённого приложения. Подключение к физическому Flipper и сборка исходного прототипа с его ключом не проверялись.
+
+
+## 2026-12-18. Локальное сохранение NFC и RFID
+
+- Android SDK 36, Gradle 8.13. Пройдены `:condition-sample:assembleDebug` и `testDebugUnitTest` для flipper (87), condition-sample (2), features:condition-data-fetcher (27). Всего 116, пропусков и ошибок нет.
+- DeviceScanTest имитирует RPC для обоих сканеров. Допустимы только App.Start, App.LockStatus и Storage.Stat. Проверены сохранение, частичное NFC, отсутствующий и пустой файл, занятый Flipper.
+- uFBT собрал оба FAP 3.0 с SDK f7 для 1.4.3 (API 87.1) и 1.5.1 (API 88.2). Все четыре APPCHK пройдены.
+- Физическая проверка ожидается. Обновить оба FAP под версию прошивки, запустить каждую кнопку с погашенной подсветкой, проверить экран, результат в Saved и доступную штатную эмуляцию на собственных тестовых метках. Повторить без метки. Убедиться, что старые отчёты не изменились и в памяти Android нет новых отчётов.

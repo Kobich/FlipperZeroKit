@@ -5,5 +5,5 @@ App(
     entry_point="nfc_uid_scan_app",
     stack_size=4 * 1024,
     fap_category="NFC",
-    fap_version=(2, 0),
+    fap_version=(3, 0),
 )
