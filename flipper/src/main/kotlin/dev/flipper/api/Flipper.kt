@@ -1,6 +1,8 @@
 package dev.flipper.api
 
 import android.content.Context
+import dev.flipper.api.model.SavedTagKind
+import dev.flipper.api.model.SavedTags
 import dev.flipper.api.model.PendingFileCleanup
 import dev.flipper.api.model.PowerInfo
 import dev.flipper.api.model.StorageEntry
@@ -24,6 +26,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 interface Flipper {
+    /** On demand only. Force a fresh directory and checksum comparison even if the storage timestamp matches. */
+    suspend fun savedTags(kind: SavedTagKind, forceRefresh: Boolean = false): SavedTags? =
+        throw UnsupportedOperationException("Saved tags are unavailable")
+
     /** ACTIVE indicates that the current GATT session returned a valid PingResponse. */
     val rpcStatus: StateFlow<RpcStatus>
     val connection: StateFlow<BleConnectionState>

@@ -197,16 +197,36 @@ internal class RpcClient(private val idleTimeoutMillis: Long = 60_000L, private 
         return locked
     }
 
-    suspend fun listFiles(path: String, timeoutMillis: Long, send: suspend (FlipperProto.Main) -> BleFailure?): List<StorageEntry> {
+    suspend fun storageTimestamp(send: suspend (FlipperProto.Main) -> BleFailure?): Long? {
+        var stamp: Long? = null
+        try {
+            exchange(5_000L, { id ->
+                sendChecked(FlipperProto.Main.newBuilder().setCommandId(id)
+                    .setStorageTimestampRequest(StorageProto.TimestampRequest.newBuilder().setPath("/ext"))
+                    .build(), send)
+            }) { response ->
+                expect(response, response.hasStorageTimestampResponse() && !response.hasNext)
+                stamp = (response.storageTimestampResponse.timestamp.toLong() and 0xffffffffL).takeIf { it != 0L }
+            }
+        } catch (error: FlipperRpcException) {
+            if (error.reason != Reason.REMOTE_ERROR ||
+                error.statusCode !in setOf(FlipperProto.CommandStatus.ERROR_NOT_IMPLEMENTED_VALUE,
+                    FlipperProto.CommandStatus.ERROR_STORAGE_NOT_IMPLEMENTED_VALUE)) throw error
+        }
+        return stamp
+    }
+
+    suspend fun listFiles(path: String, timeoutMillis: Long, includeMd5: Boolean = false, send: suspend (FlipperProto.Main) -> BleFailure?): List<StorageEntry> {
         val files = mutableListOf<StorageEntry>()
         exchange(timeoutMillis, { id -> sendChecked(FlipperProto.Main.newBuilder().setCommandId(id)
-            .setStorageListRequest(StorageProto.ListRequest.newBuilder().setPath(path)).build(), send)
+            .setStorageListRequest(StorageProto.ListRequest.newBuilder().setPath(path).setIncludeMd5(includeMd5)).build(), send)
         }) { message ->
             expect(message, message.hasStorageListResponse())
             message.storageListResponse.fileList.forEach { file ->
                 expect(message, file.name.isNotBlank() && '/' !in file.name && file.name != "." && file.name != ".." &&
                     file.type != StorageProto.File.FileType.UNRECOGNIZED)
-                files += StorageEntry(file.name, file.type == StorageProto.File.FileType.DIR, file.size.toLong() and 0xffffffffL)
+                files += StorageEntry(file.name, file.type == StorageProto.File.FileType.DIR,
+                    file.size.toLong() and 0xffffffffL, md5 = file.md5Sum.lowercase().takeIf { includeMd5 && it.isNotBlank() })
             }
         }
         return files.sortedWith(compareByDescending<StorageEntry> { it.isDirectory }.thenBy { it.name.lowercase() })

@@ -378,4 +378,36 @@ class StorageRpcTest {
             assertTrue(error is IllegalStateException)
         }
     }
+
+    @Test fun tagMetadataReadsUnsignedTimestampAndRequestsChecksums() = runBlocking<Unit> {
+        val stamp = client.storageTimestamp { request ->
+            assertEquals("/ext", request.storageTimestampRequest.path)
+            client.onMessage(reply(request.commandId).setStorageTimestampResponse(
+                StorageProto.TimestampResponse.newBuilder().setTimestamp(-1)).build())
+            null
+        }
+        assertEquals(4294967295L, stamp)
+        val entries = client.listFiles("/ext/nfc", 1_000, includeMd5 = true) { request ->
+            assertTrue(request.storageListRequest.includeMd5)
+            client.onMessage(reply(request.commandId).setStorageListResponse(StorageProto.ListResponse.newBuilder()
+                .addFile(StorageProto.File.newBuilder().setName("a.nfc").setMd5Sum("AB".repeat(16)))).build())
+            null
+        }
+        assertEquals("ab".repeat(16), entries.single().md5)
+    }
+
+    @Test fun unsupportedTimestampFallsBackButStorageErrorsPropagate() = runBlocking<Unit> {
+        assertNull(client.storageTimestamp { request ->
+            client.onMessage(reply(request.commandId)
+                .setCommandStatus(FlipperProto.CommandStatus.ERROR_NOT_IMPLEMENTED).build())
+            null
+        })
+        fails(FlipperRpcException.Reason.REMOTE_ERROR) {
+            client.storageTimestamp { request ->
+                client.onMessage(reply(request.commandId)
+                    .setCommandStatus(FlipperProto.CommandStatus.ERROR_STORAGE_NOT_READY).build())
+                null
+            }
+        }
+    }
 }

@@ -57,6 +57,13 @@ import java.io.OutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import dev.flipper.api.model.PowerInfo
+import android.os.SystemClock
+import dev.flipper.api.model.SavedTagKind
+import dev.flipper.api.model.SavedTags
+import dev.flipper.internal.tags.IndexedTag
+import dev.flipper.internal.tags.SavedTagIndex
+import dev.flipper.internal.tags.parseSavedTag
+import java.io.ByteArrayOutputStream
 import dev.flipper.api.model.StorageEntry
 import dev.flipper.api.model.StorageInfo
 import dev.flipper.api.model.TransferProgress
@@ -176,6 +183,7 @@ internal class DefaultFlipper(
     private val commandIds = AtomicInteger(1)
     private val rpcClient = RpcClient(nextCommandId = ::nextCommandId)
     private val storageMutex = Mutex()
+    private var tagIndex = SavedTagIndex(SystemClock::elapsedRealtime)
     private val _messages = MutableSharedFlow<FlipperProto.Main>(
         extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
@@ -250,6 +258,7 @@ internal class DefaultFlipper(
 
     private fun saveRpcState(value: RpcStatus) {
         Log.d(TAG, "RPC status: $value")
+        if (value != RpcStatus.ACTIVE) tagIndex = SavedTagIndex(SystemClock::elapsedRealtime)
         _rpcStatus.update { value }
 
         if (value == RpcStatus.ACTIVE) {
@@ -614,6 +623,7 @@ internal class DefaultFlipper(
     override suspend fun scanNfcUid(): NfcTagId? = scanNfcUid {}
 
     override suspend fun scanNfcUid(onReportRecovered: () -> Unit): NfcTagId? = withStorageSession { gatt ->
+        tagIndex.invalidate()
         rpcClient.scanNfcUid(
             saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.NFC.storageDirectory, request, bytes) },
             onReportRecovered = onReportRecovered,
@@ -624,6 +634,7 @@ internal class DefaultFlipper(
     override suspend fun scanRfid(): Boolean = scanRfid {}
 
     override suspend fun scanRfid(onReportRecovered: () -> Unit): Boolean = withStorageSession { gatt ->
+        tagIndex.invalidate()
         rpcClient.scanRfid(
             saveReport = { request, bytes -> saveScanReport(context.filesDir, TagScanner.RFID.storageDirectory, request, bytes) },
             onReportRecovered = onReportRecovered,
@@ -699,6 +710,7 @@ internal class DefaultFlipper(
                 throw IOException("The connected Flipper changed. Refresh the file list.")
             }
             val uid = uploadDeviceUid(gatt) ?: throw IOException("Cannot verify Flipper identity.")
+            tagIndex.invalidate()
             rpcClient.deleteUploadedFile(
                 path, expectedSizeBytes, uid, uploads.forDevice(uid)[path],
                 revoke = uploads::forget,
@@ -790,39 +802,75 @@ internal class DefaultFlipper(
         require(timeoutMillis >= 0)
         storageMutex.withLock {
             val gatt = requireRpcGatt()
-            val device = (connection.value as BleConnectionState.Connected).device
-            if (expectedDeviceAddress != null && !device.address.equals(expectedDeviceAddress, ignoreCase = true))
-                throw IOException("The connected Flipper changed. Select the file again.")
-            val choice = connectionChoice
-            val send: suspend (FlipperProto.Main) -> BleFailure? = { sendRpcMessage(it, gatt) }
-            val file = rpcClient.stat(path, 30_000L, send)
-            require(!file.isDirectory) { "Select a file, not a directory" }
-            val digest = MessageDigest.getInstance("MD5")
-            var bytes = 0L
-            var readFinished = false
-            try {
-                onProgress(TransferProgress(0, file.sizeBytes))
-                rpcClient.readFile(path, timeoutMillis, send, onCanceledReadDrained = { readFinished = true }) { chunk ->
-                    runInterruptible(Dispatchers.IO) { destination.write(chunk); digest.update(chunk) }
-                    bytes += chunk.size
-                    if (bytes > file.sizeBytes) throw IOException("File grew during download")
-                    onProgress(TransferProgress(bytes, file.sizeBytes))
-                }
-                readFinished = true
-                runInterruptible(Dispatchers.IO) { destination.flush() }
-                if (bytes != file.sizeBytes) throw IOException("Size mismatch: expected "+file.sizeBytes+", got "+bytes)
-                val localMd5 = digest.hex()
-                if (localMd5 != rpcClient.md5(path, finalizationTimeout(file.sizeBytes), send)) throw IOException("MD5 mismatch after download")
-                TransferResult(bytes, localMd5, path)
-            } catch (error: Exception) {
-                if (error is CancellationException && readFinished && isCurrentGatt(gatt) && rpcStatus.value == RpcStatus.ACTIVE) {
-                    recordConnectionEvent("Download canceled: read stream ended, keeping RPC session")
-                } else {
-                    if (error is CancellationException && !readFinished) recordConnectionEvent("Download canceled: read stream did not drain")
-                    recoverAfterTransfer(gatt, device, choice, reset = true, direct = true)
-                }
-                throw error
+            downloadLocked(gatt, path, destination, timeoutMillis, expectedDeviceAddress, onProgress)
+        }
+    }
+
+    private suspend fun downloadLocked(
+        gatt: BluetoothGatt,
+        path: String,
+        destination: OutputStream,
+        timeoutMillis: Long,
+        expectedDeviceAddress: String?,
+        onProgress: (TransferProgress) -> Unit,
+    ): TransferResult {
+        val device = (connection.value as BleConnectionState.Connected).device
+        if (expectedDeviceAddress != null && !device.address.equals(expectedDeviceAddress, ignoreCase = true))
+            throw IOException("The connected Flipper changed. Select the file again.")
+        val choice = connectionChoice
+        val send: suspend (FlipperProto.Main) -> BleFailure? = { sendRpcMessage(it, gatt) }
+        val file = rpcClient.stat(path, 30_000L, send)
+        require(!file.isDirectory) { "Select a file, not a directory" }
+        val digest = MessageDigest.getInstance("MD5")
+        var bytes = 0L
+        var readFinished = false
+        return try {
+            onProgress(TransferProgress(0, file.sizeBytes))
+            rpcClient.readFile(path, timeoutMillis, send, onCanceledReadDrained = { readFinished = true }) { chunk ->
+                runInterruptible(Dispatchers.IO) { destination.write(chunk); digest.update(chunk) }
+                bytes += chunk.size
+                if (bytes > file.sizeBytes) throw IOException("File grew during download")
+                onProgress(TransferProgress(bytes, file.sizeBytes))
             }
+            readFinished = true
+            runInterruptible(Dispatchers.IO) { destination.flush() }
+            if (bytes != file.sizeBytes) throw IOException("Size mismatch: expected "+file.sizeBytes+", got "+bytes)
+            val localMd5 = digest.hex()
+            if (localMd5 != rpcClient.md5(path, finalizationTimeout(file.sizeBytes), send)) throw IOException("MD5 mismatch after download")
+            TransferResult(bytes, localMd5, path)
+        } catch (error: Exception) {
+            if (error is CancellationException && readFinished && isCurrentGatt(gatt) && rpcStatus.value == RpcStatus.ACTIVE) {
+                recordConnectionEvent("Download canceled: read stream ended, keeping RPC session")
+            } else {
+                if (error is CancellationException && !readFinished) recordConnectionEvent("Download canceled: read stream did not drain")
+                recoverAfterTransfer(gatt, device, choice, reset = true, direct = true)
+            }
+            throw error
+        }
+    }
+
+    override suspend fun savedTags(kind: SavedTagKind, forceRefresh: Boolean): SavedTags? {
+        if (rpcStatus.value != RpcStatus.ACTIVE || connection.value !is BleConnectionState.Connected) return null
+        val requestedAt = SystemClock.elapsedRealtime()
+        return withStorageSession { gatt ->
+            val session = tagIndex
+            val send: suspend (FlipperProto.Main) -> BleFailure? = { sendRpcMessage(it, gatt) }
+            val result = session.read(
+                kind, forceRefresh, requestedAt,
+                timestamp = { rpcClient.storageTimestamp(send) },
+                list = { path -> rpcClient.listFiles(path, 30_000L, includeMd5 = true, send = send) },
+                download = { path, size ->
+                    val buffer = ByteArrayOutputStream(size.toInt())
+                    val transfer = downloadLocked(gatt, path, buffer, 0L, null) { progress ->
+                        if (progress.totalBytes != size) throw IOException("Tag changed size during read")
+                    }
+                    withContext(Dispatchers.Default) {
+                        val tag = parseSavedTag(kind, path, buffer.toString("UTF-8"))
+                        IndexedTag(tag, transfer.bytesTransferred, transfer.md5)
+                    }
+                },
+            )
+            result.takeIf { isCurrentGatt(gatt) && session === tagIndex && rpcStatus.value == RpcStatus.ACTIVE }
         }
     }
 
@@ -838,6 +886,7 @@ internal class DefaultFlipper(
             val choice = connectionChoice
             val send: suspend (FlipperProto.Main) -> BleFailure? = { sendRpcMessage(it, gatt) }
             val uid = uploadDeviceUid(gatt)
+            tagIndex.invalidate()
             val result = dev.flipper.internal.rpc.RemoteUpload(rpcClient, send,
                 blockSend = { request -> withContext(NonCancellable) { withTimeout(45_000) { send(request) } } },
                 remember = ::rememberCleanup, forget = ::forgetCleanup,
